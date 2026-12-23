@@ -1,7 +1,7 @@
 // The download buttons: the right file for this computer, from the newest release on GitHub (pre-releases too, so
 // the site never needs editing for a new version).
 const REPO = 'https://github.com/pixelhackstudios/slock'
-const FALLBACK_TAG = 'v0.14.0' // until GitHub answers, or if it can't be reached
+const FALLBACK_TAG = 'v0.15.0' // until GitHub answers, or if it can't be reached
 
 const PLATFORMS = {
   windows: { name: 'Windows', file: 'Slock-Windows.zip', match: 'Windows' },
@@ -29,10 +29,10 @@ export function setupDownloads() {
     for (const a of document.querySelectorAll('[data-download]')) {
       if (mine) {
         a.href = links[mine].url
-        a.textContent = `Download for ${PLATFORMS[mine].name}`
+        ;(a.firstElementChild ?? a).textContent = `Download for ${PLATFORMS[mine].name}`
       } else {
         a.href = `${REPO}/releases/latest`
-        a.textContent = 'Download free'
+        ;(a.firstElementChild ?? a).textContent = "Download free"
       }
     }
     for (const a of document.querySelectorAll('[data-platform]')) {
