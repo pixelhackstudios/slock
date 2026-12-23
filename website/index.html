@@ -4,187 +4,183 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Slock</title>
-    <meta name="description" content="A free game for Windows, Mac and Linux: tilt the world to slide a jelly block through a maze that never ends." />
-    <meta name="theme-color" content="#000000" />
-    <link rel="icon" type="image/svg+xml" href="/slock/favicon.svg" />
+    <meta name="description" content="A free game for Windows, Mac and Linux: tilt the world, outrun the clock, and smash through the walls of a maze that never ends." />
+    <meta name="theme-color" content="#010102" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/slock.ttf" as="font" type="font/ttf" crossorigin />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pixelhackstudios.github.io/slock/" />
     <meta property="og:title" content="Slock" />
-    <meta property="og:description" content="Tilt the world to slide a jelly block through a maze that never ends. Free for Windows, Mac and Linux." />
+    <meta property="og:description" content="Tilt the world. Outrun the clock. Free for Windows, Mac and Linux." />
     <meta property="og:image" content="https://pixelhackstudios.github.io/slock/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <noscript><style>.loader { display: none; }</style></noscript>
   </head>
   <body>
+    <noscript><p class="no-script">This page is a 3D show, and it needs JavaScript for that. The game doesn't: every download is at the bottom.</p></noscript>
     <canvas id="world" aria-hidden="true"></canvas>
     <div class="loader" aria-hidden="true">
       <div class="loader-row"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b></b></div>
     </div>
 
     <header class="bar">
-      <a class="bar-mark" href="#top" data-scroll>Slock</a>
+      <a class="bar-mark" href="#top" data-scroll aria-label="Slock, back to the top">SL<b></b>CK</a>
       <nav aria-label="Sections">
-        <a href="#play" data-scroll>How to play</a>
-        <a href="#powerups" data-scroll>Powerups</a>
-        <a href="#watch" data-scroll>Game Play</a>
+        <a href="#play" data-scroll>Game Play</a>
+        <a href="#watch" data-scroll>Watch</a>
+        <a href="#controller" data-scroll>Controls</a>
         <a href="#soundtrack" data-scroll>Sound Track</a>
       </nav>
-      <a class="bar-get" href="#download" data-scroll>Download</a>
+      <a class="bar-get" data-download href="https://github.com/pixelhackstudios/slock/releases/latest"><span>Download</span></a>
     </header>
 
     <main>
-      <section class="hero" id="top" data-shot="hero">
-        <p class="hero-credit">A Pixelhack Studios production, in association with Scott O'Nanski</p>
-        <h1 class="wordmark" aria-label="Slock"><span aria-hidden="true">SLOCK</span></h1>
-        <div class="hero-foot">
-          <div class="hero-pitch">
-            <p class="lede">Tilt the world to slide a jelly block through a maze that never ends.</p>
-            <div class="get">
-              <a class="btn" data-download href="https://github.com/pixelhackstudios/slock/releases/latest">Download free</a>
-              <p class="get-note"><span data-version>Windows, Mac and Linux</span></p>
-            </div>
+      <section class="chapter chapter--dive" id="top" data-shot="dive">
+        <div class="hero">
+          <p class="credit">A Pixelhack Studios production, in association with Scott O'Nanski</p>
+          <h1 class="wordmark">Slock</h1>
+          <div class="pitch">
+            <p class="shout"><span>Tilt the world.</span> <span>Outrun the clock.</span></p>
+            <a class="jelly-btn" data-download href="https://github.com/pixelhackstudios/slock/releases/latest"><span>Download free</span></a>
+            <p class="note" data-version>Windows, Mac and Linux</p>
+          </div>
+          <a class="cue" href="#play" data-scroll><i></i><span>Dive in</span></a>
+        </div>
+      </section>
+
+      <section class="chapter" id="play" data-shot="tilt">
+        <div class="copy">
+          <h2><span>You don't move</span> <span>the block.</span> <span class="hot">You tilt</span> <span class="hot">the world.</span></h2>
+          <p>Lean a little and it creeps. Lean hard and it flies.</p>
+        </div>
+      </section>
+
+      <section class="chapter chapter--long" id="speed" data-shot="speed">
+        <div class="copy">
+          <h2><span>35 seconds.</span> <span class="hot">Go.</span></h2>
+          <p>That's all you start with. Every pellet you eat buys you one more.</p>
+        </div>
+      </section>
+
+      <section class="chapter chapter--long" id="swurms" data-shot="swurms">
+        <div class="copy copy--right beat-a">
+          <h2><span class="slime">Swurms</span> <span>steal time.</span></h2>
+          <p>One touch and a third of your clock is gone.</p>
+        </div>
+        <div class="copy copy--right beat-b">
+          <h2><span class="blue">Now you</span> <span class="blue">eat them.</span></h2>
+          <p>Grab a power pellet and they turn blue. You've got ten seconds.</p>
+        </div>
+      </section>
+
+      <section class="chapter chapter--long" id="walls" data-shot="walls">
+        <div class="copy">
+          <h2><span>No way out?</span> <span class="hot">Make one.</span></h2>
+          <p>Turn to steel and run straight through the walls. Or fire a slug and blow a hole in one.</p>
+        </div>
+      </section>
+
+      <section class="chapter chapter--film" id="watch" data-shot="watch">
+        <div class="reel">
+          <h2>Turn it up.</h2>
+          <video data-src="media/run.mp4" poster="/media/run.jpg" muted loop playsinline preload="none" aria-label="A run of Slock, recorded from the game"></video>
+          <div class="reel-buttons">
+            <button class="reel-sound" type="button" aria-pressed="false">Sound on</button>
+            <button class="reel-pause" type="button" aria-label="Pause the film">
+              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4.2v14H6zM13.8 5H18v14h-4.2z" /></svg>
+              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L19.5 12z" /></svg>
+            </button>
           </div>
         </div>
       </section>
 
-      <section class="chapter chapter--tall" id="play" data-shot="tilt">
-        <div class="sticky scrim-left">
-          <div class="copy">
-            <h2>You don't move the block. You tilt the world.</h2>
-            <div class="states-row">
-              <svg class="dial" viewBox="-60 -60 120 120" aria-hidden="true">
-                <circle class="dial-face" r="56" />
-                <path class="dial-cross" d="M-56 0H56M0 -56V56" />
-                <circle class="dial-level" r="7.4" />
-                <circle class="dial-dot" r="5" />
-              </svg>
-              <ul class="states" aria-label="How Slock moves">
-                <li data-state="creep">Tilt a little and it creeps.</li>
-                <li data-state="slide">Tilt hard and it slides.</li>
-                <li data-state="stop">Level the board and it stops.</li>
-              </ul>
-            </div>
-            <p>It runs along the corridors and stops right on a tile. Lean toward a side opening, even a moment early, and it turns in at speed.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="chapter scrim-right" id="eat" data-shot="eat">
-        <div class="copy copy--right">
-          <h2>Eat the blue ones. Beat the clock.</h2>
-          <p>You start with 35 seconds, and every pellet buys more. Clear the blue pellets, or find the key in the side room, and the gate at the far end opens.</p>
-          <dl class="times">
-            <div><dt>Blue pellet</dt><dd>+1s</dd></div>
-            <div><dt>Gold pellet</dt><dd>+2s</dd></div>
-            <div><dt>Clock</dt><dd>+20s</dd></div>
-            <div><dt>Through a gate</dt><dd>Bonus</dd></div>
+      <section class="chapter chapter--pad" id="controller" data-shot="pad">
+        <div class="copy copy--pad">
+          <h2><span>Plug in.</span> <span class="hot">Play.</span></h2>
+          <p class="pad-note">Got a controller? Plug it in and push a stick.</p>
+          <svg class="pad-lines" aria-hidden="true"></svg>
+          <dl class="pad-labels">
+            <div class="is-left" data-part="stick_l" data-use="tilt"><dt>Tilt the world</dt><dd>Left stick or mouse</dd></div>
+            <div data-part="trigger_r" data-use="brake"><dt>Brake</dt><dd>Right trigger or W</dd></div>
+            <div data-part="button_a" data-use="fire"><dt>Aim and fire a slug</dt><dd>A or left click</dd></div>
+            <div data-part="stick_r" data-use="look"><dt>Look around</dt><dd>Right stick or hold Space</dd></div>
           </dl>
-        </div>
-      </section>
-
-      <section class="chapter chapter--tall" id="swurms" data-shot="swurms">
-        <div class="sticky scrim-left">
-          <div class="copy">
-            <h2>Mind the Swurms.</h2>
-            <p>Green jelly worms crawl out of the pen in the middle, one at a time, and every section has one more. Touch one and it steals a third of your time.</p>
-            <p class="power">Grab a big gold pellet and they turn blue for ten seconds. Now you eat them, and get your time back.</p>
-          </div>
         </div>
       </section>
 
       <section class="chapter chapter--shelf" id="powerups" data-shot="shelf">
-        <div class="shelf-head">
-          <h2>Powerups</h2>
-          <p>They work the moment you touch one, and another turns up ten seconds later somewhere you've already cleared.</p>
-        </div>
+        <h2>Grab everything.</h2>
         <ol class="shelf" aria-label="The powerups">
-          <li data-pickup="clear_dots"><h3>Three blue dots</h3><p>A quarter of the pellets vanish.</p></li>
-          <li data-pickup="steel"><h3>Steel block</h3><p>Slock of Steel: smash through walls and Swurms for ten seconds.</p></li>
-          <li data-pickup="slug_pack"><h3>Three slugs</h3><p>Three more slugs.</p></li>
-          <li data-pickup="extra_slug"><h3>One big slug</h3><p>One more slug.</p></li>
-          <li data-pickup="close_traps"><h3>Green patch</h3><p>Every hole fills in and every gap in the walls closes.</p></li>
-          <li data-pickup="life"><h3>Little red Slock</h3><p>One more life. Hoard them.</p></li>
+          <li data-pickup="steel"><h3>Slock of Steel</h3><p>Smash through walls and Swurms for ten seconds.</p></li>
+          <li data-pickup="slug_pack"><h3>Slug pack</h3><p>Three more slugs.</p></li>
+          <li data-pickup="extra_slug"><h3>Big slug</h3><p>One more slug.</p></li>
+          <li data-pickup="clear_dots"><h3>Clear the dots</h3><p>A quarter of the pellets vanish.</p></li>
+          <li data-pickup="close_traps"><h3>Close the traps</h3><p>Every hole fills in and every gap in the walls closes.</p></li>
+          <li data-pickup="life"><h3>Extra life</h3><p>One more Slock. Hoard them.</p></li>
         </ol>
-        <p class="slugs"><strong>Slugs:</strong> click to aim, click again to fire. Blast a Swurm, or knock a hole through a wall.</p>
       </section>
 
-      <section class="chapter chapter--tall" id="climb" data-shot="climb">
-        <div class="sticky scrim-left">
-          <div class="copy">
-            <h2>It keeps going up.</h2>
-            <p>Every gate leads up to a new section. The blocks get smaller, the mazes get denser, and there's another Swurm.</p>
-            <p>You have three lives. Fall off and you're back at that section's gate, with everything just as you left it.</p>
-            <p class="aside">Make the top ten and your name goes on the leaderboard.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="chapter chapter--watch" id="watch" data-shot="watch">
-        <h2>Watch a run</h2>
-        <figure class="reel">
-          <video data-src="media/run.mp4" poster="media/run.jpg" muted loop playsinline preload="none" controls></video>
-          <figcaption>Recorded straight from the game. Turn the sound on for the music.</figcaption>
-        </figure>
-      </section>
-
-      <section class="download" id="download">
-        <div class="download-inner">
-          <div class="download-top">
-          <div class="download-get">
-          <h2>Free. Go play.</h2>
-          <p class="lede">No account, no installer. Download it, unzip it, play.</p>
-          <div class="get get--big">
-            <a class="btn btn--big" data-download href="https://github.com/pixelhackstudios/slock/releases/latest">Download free</a>
-            <ul class="platforms" aria-label="All downloads">
-              <li><a data-platform="windows" href="https://github.com/pixelhackstudios/slock/releases/latest">Windows</a></li>
-              <li><a data-platform="mac" href="https://github.com/pixelhackstudios/slock/releases/latest">Mac</a></li>
-              <li><a data-platform="linux" href="https://github.com/pixelhackstudios/slock/releases/latest">Linux</a></li>
-            </ul>
-            <p class="get-note" data-version-long>The newest version, straight from GitHub.</p>
-          </div>
-          <p class="mac-note">On a Mac, the first time: right-click Slock.app and choose Open. It isn't signed by Apple yet, so a double-click won't open it.</p>
-          </div>
-          <aside class="player" id="soundtrack" aria-label="The soundtrack">
-            <p class="player-label">The soundtrack</p>
-            <p class="player-title" aria-live="polite">Main theme</p>
-            <div class="player-pipe" role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin="0"
-              aria-valuenow="0" aria-valuemax="188"><div class="player-glow"></div></div>
-            <p class="player-times"><span>0:00</span><span>3:08</span></p>
-            <div class="player-buttons">
-              <button class="player-shuffle" type="button" aria-label="Shuffle" aria-pressed="true">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4l4 3.5-4 3.5V8.6h-1.6c-1.3 0-2.2.6-3 1.8l-3.6 5.4C6.6 17.6 5.3 18.4 3.3 18.4H2v-2.2h1.3c1.2 0 1.9-.4 2.6-1.5l3.6-5.4c1.2-1.8 2.8-2.9 4.9-2.9H16zM2 5.6h1.3c2 0 3.3.8 4.5 2.6l.6.9-1.3 2-.9-1.3c-.7-1.1-1.4-1.5-2.6-1.5H2zm9.9 9.2l1.3-2 .9 1.3c.7 1.1 1.6 1.5 2.6 1.5H16V13l4 3.5-4 3.5v-2.6h-1.6c-2 0-3.2-.8-4.4-2.6z" /></svg>
-              </button>
-              <button class="player-prev" type="button" aria-label="Previous song">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9 12z" /></svg>
-              </button>
-              <button class="player-play" type="button" aria-label="Play">
-                <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L19.5 12z" /></svg>
-                <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4.2v14H6zM13.8 5H18v14h-4.2z" /></svg>
-              </button>
-              <button class="player-next" type="button" aria-label="Next song">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l10-7z" /></svg>
-              </button>
-              <span class="player-spacer" aria-hidden="true"></span>
-            </div>
-            <ol class="player-list" aria-label="Songs" data-lenis-prevent></ol>
-            <audio preload="none"></audio>
-          </aside>
-          </div>
-          <h3>Controls</h3>
-          <dl class="controls">
-            <div><dt><kbd>Mouse</kbd></dt><dd>Tilt the world</dd></div>
-            <div><dt><kbd>Left click</kbd></dt><dd>Aim a slug, then click again to fire</dd></div>
-            <div><dt><kbd>Right click</kbd></dt><dd>Stop aiming (you keep the slug)</dd></div>
-            <div><dt><kbd>W</kbd></dt><dd>Brake</dd></div>
-            <div><dt><kbd>Space</kbd></dt><dd>Hold and move the mouse to look around</dd></div>
-            <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
-            <div><dt><kbd>R</kbd></dt><dd>Restart</dd></div>
-          </dl>
-          <p class="gamepad">On a gamepad, the left stick tilts, A aims and fires, B stops aiming, the right trigger brakes and the right stick looks around.</p>
+      <section class="chapter chapter--finish" id="download" data-shot="finish">
+        <div class="finish">
+          <h2><span>Free.</span> <span class="hot">Go play.</span></h2>
+          <p>New to it? Six short lessons inside the game will have you flying.</p>
+          <a class="jelly-btn" data-download href="https://github.com/pixelhackstudios/slock/releases/latest"><span>Download free</span></a>
+          <ul class="platforms" aria-label="All downloads">
+            <li><a data-platform="windows" href="https://github.com/pixelhackstudios/slock/releases/latest">Windows</a></li>
+            <li><a data-platform="mac" href="https://github.com/pixelhackstudios/slock/releases/latest">Mac</a></li>
+            <li><a data-platform="linux" href="https://github.com/pixelhackstudios/slock/releases/latest">Linux</a></li>
+          </ul>
+          <p class="note" data-version-long>The newest version, straight from GitHub.</p>
+          <p class="note">On a Mac, the first time: right-click Slock.app and choose Open. It isn't signed by Apple yet, so a double-click won't open it.</p>
         </div>
       </section>
     </main>
+
+    <section class="after">
+      <aside class="player" id="soundtrack" aria-label="The soundtrack">
+        <h2>The soundtrack</h2>
+        <p class="player-title" aria-live="polite">Main theme</p>
+        <div class="player-pipe" role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin="0"
+          aria-valuenow="0" aria-valuemax="188"><div class="player-glow"></div></div>
+        <p class="player-times"><span>0:00</span><span>3:08</span></p>
+        <div class="player-buttons">
+          <button class="player-shuffle" type="button" aria-label="Shuffle" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4l4 3.5-4 3.5V8.6h-1.6c-1.3 0-2.2.6-3 1.8l-3.6 5.4C6.6 17.6 5.3 18.4 3.3 18.4H2v-2.2h1.3c1.2 0 1.9-.4 2.6-1.5l3.6-5.4c1.2-1.8 2.8-2.9 4.9-2.9H16zM2 5.6h1.3c2 0 3.3.8 4.5 2.6l.6.9-1.3 2-.9-1.3c-.7-1.1-1.4-1.5-2.6-1.5H2zm9.9 9.2l1.3-2 .9 1.3c.7 1.1 1.6 1.5 2.6 1.5H16V13l4 3.5-4 3.5v-2.6h-1.6c-2 0-3.2-.8-4.4-2.6z" /></svg>
+          </button>
+          <button class="player-prev" type="button" aria-label="Previous song">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zM19 5v14L9 12z" /></svg>
+          </button>
+          <button class="player-play" type="button" aria-label="Play">
+            <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L19.5 12z" /></svg>
+            <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4.2v14H6zM13.8 5H18v14h-4.2z" /></svg>
+          </button>
+          <button class="player-next" type="button" aria-label="Next song">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5H18v14h-2.5zM5 5v14l10-7z" /></svg>
+          </button>
+          <span class="player-spacer" aria-hidden="true"></span>
+        </div>
+        <ol class="player-list" aria-label="Songs" data-lenis-prevent></ol>
+        <audio preload="none"></audio>
+      </aside>
+
+      <div class="controls">
+        <h2>All the controls</h2>
+        <table>
+          <thead><tr><td></td><th scope="col">Controller</th><th scope="col">Mouse and keys</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Tilt the world</th><td>Left stick</td><td>Mouse</td></tr>
+            <tr><th scope="row">Brake</th><td>Right trigger</td><td>W</td></tr>
+            <tr><th scope="row">Aim a slug, then fire</th><td>A, then A</td><td>Click, then click</td></tr>
+            <tr><th scope="row">Stop aiming</th><td>B</td><td>Right click</td></tr>
+            <tr><th scope="row">Look around</th><td>Right stick</td><td>Hold Space</td></tr>
+            <tr><th scope="row">Pause</th><td>Start</td><td>Esc</td></tr>
+            <tr><th scope="row">Restart</th><td>In the pause menu</td><td>R</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <footer class="foot">
       <p>Slock is a Pixelhack Studios production, in association with Scott O'Nanski.</p>
@@ -194,9 +190,10 @@
         <li><a href="https://buymeacoffee.com/d0qtanhk43">Buy me a coffee</a></li>
         <li><a href="https://www.pixelhackstudios.com">pixelhackstudios.com</a></li>
       </ul>
-      <p class="licence">Code: MIT. Art: CC BY 4.0.</p>
+      <p>Code: MIT. Art: CC BY 4.0.</p>
     </footer>
 
+    <div class="pops" aria-hidden="true"><b class="tally"></b></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

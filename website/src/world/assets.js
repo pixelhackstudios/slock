@@ -6,9 +6,11 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
 const BASE = `${import.meta.env.BASE_URL}world/`
 const TEXTURE_SETS = ['floor', 'cap', 'wall', 'cliff', 'ramp', 'pen']
+// ... and what the first screen can do without: it comes with the rest of the course.
+const LATER = ['controller']
 const GLOWING = ['wall', 'pen'] // sets with a glow map too: the walls' pipes, the pen's grate
 export const MODELS = ['clock', 'key', 'steel', 'clear_dots', 'close_traps', 'slug_pack', 'extra_slug', 'slug', 'gate',
-  'chevron']
+  'chevron', 'logo']
 
 /** A mesh's geometry in plain floats, with its place in the model applied: the jelly's shaders work in the block's
  *  own space (a unit cube), but compression stores it squeezed into -1..1, with a scale on its node. */
@@ -35,7 +37,7 @@ export class Assets {
   /** Everything the first section needs, calling `progress(0..1)` as it arrives. */
   async load(progress = () => {}) {
     let done = 0
-    const parts = TEXTURE_SETS.length * 3 + GLOWING.length + MODELS.length + 3
+    const parts = TEXTURE_SETS.length * 3 + GLOWING.length + MODELS.length + 5
     const tick = (x) => {
       progress(++done / parts)
       return x
@@ -55,19 +57,29 @@ export class Assets {
         GLOWING.includes(set) ? texture(`${set}_emission`, true) : null])
       return [set, { albedo, normal, orm, emission }]
     }))
-    const [textures, layout, jelly, models, first] = await Promise.all([
+    const [textures, layout, jelly, models, first, stage, block] = await Promise.all([
       sets,
       fetch(`${BASE}world.json`).then((r) => r.json()).then(tick),
       this.gltf.loadAsync(`${BASE}jelly.glb`).then(tick),
       Promise.all(MODELS.map((name) => this.gltf.loadAsync(`${BASE}models/${name}.glb`).then(tick))),
       this.gltf.loadAsync(`${BASE}section-0.glb`).then(tick),
+      this.gltf.loadAsync(`${BASE}stage.glb`).then(tick),
+      this.gltf.loadAsync(`${BASE}block.glb`).then(tick),
     ])
     this.textures = Object.fromEntries(textures)
     this.layout = layout.sections
+    this.loose = layout.loose
+    this.block = block.scene
+    this.stage = { ...layout.stage, scene: stage.scene }
     jelly.scene.traverse((o) => { if (o.isMesh) this.jelly = baked(o) })
     this.models = Object.fromEntries(MODELS.map((name, i) => [name, models[i].scene]))
     this.first = { ...this.layout[0], scene: first.scene }
     return this
+  }
+
+  /** The models the first screen can do without. */
+  async later() {
+    await Promise.all(LATER.map(async (name) => { this.models[name] = (await this.gltf.loadAsync(`${BASE}models/${name}.glb`)).scene }))
   }
 
   get sectionCount() { return this.layout.length }

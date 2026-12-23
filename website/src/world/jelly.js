@@ -22,13 +22,15 @@ export class Jelly extends THREE.Group {
   constructor(geometry, look, frame, core = false, outline = true) {
     super()
     this.wobbles = true
+    this.isJelly = true
     this.uniforms = {
       sway: { value: new THREE.Vector2() },
       squish: { value: 0 },
       squishAxis: { value: new THREE.Vector3(0, 1, 0) },
     }
-    this.shell = new THREE.Mesh(geometry, jellyMaterial(look, this.uniforms))
+    this.shell = new THREE.Mesh(geometry, jellyMaterial(look, this.uniforms, frame))
     this.shell.castShadow = true
+    this.shell.layers.set(1) // (not in the picture it bends: see post.js)
     this.add(this.shell)
     if (outline) {
       const line = new THREE.Mesh(geometry, jellyOutlineMaterial(this.uniforms, frame))
@@ -36,6 +38,7 @@ export class Jelly extends THREE.Group {
         line.material.uniforms.viewToModel.value.copy(inverse.multiplyMatrices(camera.matrixWorldInverse,
           line.matrixWorld).invert())
       }
+      line.layers.set(1)
       this.add(line)
     }
     if (core) {
@@ -52,8 +55,10 @@ export class Jelly extends THREE.Group {
   }
 
   setLook(look) {
-    this.shell.material.color.copy(look.color)
-    this.shell.material.emissive.copy(look.glow)
+    const own = this.shell.material.userData.own
+    this.shell.material.color.copy(look.color).multiplyScalar(0.28)
+    own.tint.value.copy(look.color)
+    own.inner.value.copy(look.glow)
   }
 
   /** Squish along `normal` (world space) for an impact of `speed`. */
@@ -69,6 +74,11 @@ export class Jelly extends THREE.Group {
   /** Advance the wobble: `velocity` given (Slock), or worked out from how far it moved (swurm segments). */
   step(dt, velocity = null) {
     if (!this.wobbles || dt <= 0) return
+    if (dt > 0.017 && velocity) { // (its springs need short steps)
+      const n = Math.ceil(dt / 0.0167)
+      for (let i = 0; i < n; i++) this.step(dt / n, velocity)
+      return
+    }
     if (!velocity) {
       if (!this._lastPos) this._lastPos = this.position.clone()
       velocity = this.position.clone().sub(this._lastPos).divideScalar(dt)

@@ -16,14 +16,14 @@ const HOLE_SNAP = 14
 const TURN_SNAP = 14
 const TURN_BIAS = 1.15
 const HALF = 0.45                 // half the block's width, in blocks (its hull is a tenth undersize)
-const HEIGHT_RATIO = 1.1
+export const HEIGHT_RATIO = 1.1
 const BOOST_ACCEL = 80
 const BOOST_SPEED = 15
 const GUIDE_BRAKE = 20
 const LAUNCH_DURATION = 0.55
 const FALL_DISTANCE = 5
 // On a flat floor (slock.gd has the reasons)
-const TOP_SPEED = 15
+const TOP_SPEED = 19
 const ACCEL = 40
 const ACCEL_EASE = 5
 const BRAKE = 175
@@ -63,6 +63,13 @@ export class SlockBody {
     this.guide = null
     this._turn = null // a lean to the side, remembered: [axis is z, sign] ...
     this._turnUntil = 0 // ... until then
+    this._place()
+  }
+
+  /** Stand still on a tile. */
+  putOn(tile) {
+    this.reset()
+    this.pos.copy(this.section.tileCentre(...tile)).y += this.height / 2 + 0.02
     this._place()
   }
 

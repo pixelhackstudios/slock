@@ -1,5 +1,5 @@
-// Plays Slock in the background of the page: finds the nearest pellet through the maze and tilts the board to slide there,
-// unhurried, the way a person does: its hand eases from one lean to the next (never snapping), wavers a little, and
+// Plays Slock behind the page: finds the nearest pellet (or swurm) through the maze and tilts the board to slide there,
+// flat out, but the way a person does: its hand eases from one lean to the next (never snapping), wavers a little, and
 // starts leaning into each corner a moment before Slock gets there.
 import * as THREE from 'three'
 import { FLOOR, LEVEL, VOID } from './section.js'
@@ -15,11 +15,11 @@ export class Autopilot {
     this.section = section
     this.body = body
     this.rig = rig
-    this.gentle = 0.55   // how hard it tilts (stick, before the response curve) into a turn ...
-    this.bold = 0.7      // ... and down a long straight: a calm cruise, well short of full speed
+    this.gentle = 0.8    // how hard it tilts (stick, before the response curve) into a turn ...
+    this.bold = 1        // ... and down a long straight
+    this.hunting = false // after swurms, not pellets
     this._path = null
     this._replanAt = 0
-    this._restFrom = 6  // now and then it levels the board and lets Slock stop, as a player does
     this._hand = new THREE.Vector2()  // where its hand is: it moves towards what it wants, not straight there
     this._last = 0
   }
@@ -35,8 +35,9 @@ export class Autopilot {
   // Breadth-first from Slock's tile to the nearest tile with something on it to eat.
   _plan(from) {
     const s = this.section
-    const food = new Set(s.items.filter((i) => !i.eaten && ['pellet', 'power', 'gold'].includes(i.kind))
-      .map((i) => s.key(...i.tile)))
+    const swurms = this.hunting ? s.swurms.filter((w) => w.visible && !w.eatenUntil) : []
+    const food = new Set(swurms.length ? swurms.map((w) => s.key(...s.tileUnder(w.head.position)))
+      : s.items.filter((i) => !i.eaten && ['pellet', 'power', 'gold'].includes(i.kind)).map((i) => s.key(...i.tile)))
     const seen = new Map([[s.key(...from), null]])
     const queue = [from]
     while (queue.length) {
@@ -75,10 +76,6 @@ export class Autopilot {
     const b = this.body
     this._dropAhead = false
     if (b.falling || b.launch) return new THREE.Vector2()
-    if (now > this._restFrom) {
-      if (now < this._restFrom + 1.4) return new THREE.Vector2()
-      this._restFrom = now + 4 + Math.random() * 4
-    }
     const here = b.tile
     const end = this._path?.at(-1)
     const arrived = end && end[0] === here[0] && end[1] === here[1] // straight on to the next, not a pause
@@ -88,7 +85,7 @@ export class Autopilot {
         this.section.refill() // it has eaten everything: put the pellets back and go round again
         this._path = this._plan(here)
       }
-      this._replanAt = now + 0.5
+      this._replanAt = now + (this.hunting ? 0.2 : 0.5)
     }
     if (!this._path || this._path.length < 2) return null
     // Trim what's behind, then head for the first turn.

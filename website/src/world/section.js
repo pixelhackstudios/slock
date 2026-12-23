@@ -2,7 +2,7 @@
 // the pickups, the gate and the booster chevrons, and its swurms.
 import * as THREE from 'three'
 import { JELLY, Jelly } from './jelly.js'
-import { ORBS, gateBarrierMaterial, mazeMaterial, orbMaterial, orbOutlineMaterial, outlineModel } from './look.js'
+import { ORBS, gateBarrierMaterial, mazeMaterial, orbMaterial, orbOutlineMaterial, outlineModel, poolMaterial } from './look.js'
 import { Swurm } from './swurm.js'
 
 export const VOID = 0
@@ -31,9 +31,9 @@ export class SectionView extends THREE.Group {
     maze.traverse((o) => {
       if (!o.isMesh) return
       const set = o.material.name
-      looks[set] ??= mazeMaterial(assets.textures[set])
+      looks[set] ??= mazeMaterial(assets.textures[set], set)
       o.material = looks[set]
-      o.castShadow = o.receiveShadow = true
+      o.castShadow = o.receiveShadow = set !== 'brink'
     })
     this.add(maze)
     this._addOrbs(far ? [10, 6] : [16, 10])
@@ -115,15 +115,18 @@ export class SectionView extends THREE.Group {
         items.length)
       const ring = new THREE.InstancedMesh(new THREE.PlaneGeometry(half * 2, half * 2), orbOutlineMaterial(radius, half,
         clock, this.frame), items.length)
+      const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), poolMaterial(look), items.length)
+      const wide = (kind === 'power' ? 4.2 : 2.3) * this.tile
       const bob = new Float32Array(items.length * 3)
       const m = new THREE.Matrix4()
       items.forEach((item, n) => {
         m.makeTranslation(...item.at)
         sphere.setMatrixAt(n, m)
         ring.setMatrixAt(n, m)
+        pool.setMatrixAt(n, new THREE.Matrix4().makeScale(wide, 1, wide).setPosition(item.at[0], item.at[1] - look.height * this.tile + 0.02, item.at[2]))
         const pellet = kind !== 'power'
         bob.set([Math.random() * (pellet ? 100 : 10), pellet ? 1.2 + Math.random() * 1.2 : 3, look.bob * this.tile], n * 3)
-        this.slots.set(this.key(...item.tile), [sphere, ring, n])
+        this.slots.set(this.key(...item.tile), [[sphere, ring, pool], n])
       })
       for (const batch of [sphere, ring]) {
         batch.geometry.setAttribute('bob', new THREE.InstancedBufferAttribute(bob, 3))
@@ -131,6 +134,8 @@ export class SectionView extends THREE.Group {
         batch.boundingSphere.radius += this.tile // room for the bob, and the rings facing the camera
         this.add(batch)
       }
+      pool.computeBoundingSphere()
+      this.add(pool)
     }
   }
 
@@ -200,9 +205,9 @@ export class SectionView extends THREE.Group {
     if (!item) return null
     item.eaten = true
     if (this.slots.has(k)) {
-      const [sphere, ring, n] = (item.slot = this.slots.get(k))
+      const [batches, n] = (item.slot = this.slots.get(k))
       const gone = new THREE.Matrix4().makeScale(0, 0, 0)
-      for (const batch of [sphere, ring]) {
+      for (const batch of batches) {
         batch.setMatrixAt(n, gone)
         batch.instanceMatrix.needsUpdate = true
       }
@@ -219,12 +224,14 @@ export class SectionView extends THREE.Group {
     const m = new THREE.Matrix4()
     for (const item of this.items) {
       if (!item.eaten || !item.slot) continue
-      const [sphere, ring, n] = item.slot
+      const [[sphere, ring, pool], n] = item.slot
       m.makeTranslation(...item.at)
-      for (const batch of [sphere, ring]) {
-        batch.setMatrixAt(n, m)
-        batch.instanceMatrix.needsUpdate = true
-      }
+      sphere.setMatrixAt(n, m)
+      ring.setMatrixAt(n, m)
+      const look = ORBS[item.kind]
+      const wide = (item.kind === 'power' ? 4.2 : 2.3) * this.tile
+      pool.setMatrixAt(n, new THREE.Matrix4().makeScale(wide, 1, wide).setPosition(item.at[0], item.at[1] - look.height * this.tile + 0.02, item.at[2]))
+      for (const batch of [sphere, ring, pool]) batch.instanceMatrix.needsUpdate = true
       this.slots.set(this.key(...item.tile), item.slot)
       item.eaten = false
     }

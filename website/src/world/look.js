@@ -7,18 +7,31 @@ export const srgb = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBCol
 
 const DEG = Math.PI / 180
 
+/** The colour of the pipes in every wall. They show how the run is going (section.gd, light_pipes): amber, or blue while
+ *  a power pellet lasts. */
+export const AMBER = srgb(1, 0.62, 0.3), POWERED = srgb(0.17, 0.3, 1).multiplyScalar(1.5)
+export const PIPES = AMBER.clone()
+
+// The night never quite swallows what's far away (Environment.fog_density 0.9).
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace('smoothstep( fogNear, fogFar, vFogDepth )',
+  '0.9 * smoothstep( fogNear, fogFar, vFogDepth )')
+
 // ------------------------------------------------------------------ light (main.gd, _setup_lighting)
 
 /** The sun, the grey fill and the grey sky the shiny things reflect. three.js lights are physical: Godot's
  *  energies are its values times pi. */
 export function light(scene, renderer) {
-  scene.background = new THREE.Color(0x000000)
-  scene.add(new THREE.AmbientLight(srgb(0.36, 0.36, 0.36), Math.PI))
+  scene.background = srgb(0.01, 0.014, 0.026)
+  scene.fog = new THREE.Fog(srgb(0.01, 0.014, 0.026), 32, 85)
+  scene.add(new THREE.AmbientLight(srgb(0.5, 0.62, 0.85), 0.2 * Math.PI))
+  const rim = new THREE.DirectionalLight(srgb(0.45, 0.7, 1.0), 0.5 * Math.PI)
+  rim.position.set(0, 0, 1).applyEuler(new THREE.Euler(-24 * DEG, -140 * DEG, 0, 'YXZ'))
+  scene.add(rim)
 
-  const sun = new THREE.DirectionalLight(0xffffff, 1.3 * Math.PI)
-  sun.userData.direction = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(-58 * DEG, 35 * DEG, 0, 'YXZ'))
+  const sun = new THREE.DirectionalLight(srgb(1.0, 0.8, 0.6), 0.75 * Math.PI)
+  sun.userData.direction = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(-42 * DEG, 48 * DEG, 0, 'YXZ'))
   sun.castShadow = true
-  sun.shadow.intensity = 0.75
+  sun.shadow.intensity = 0.95
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0004
   sun.shadow.normalBias = 0.02
@@ -51,10 +64,10 @@ function skyMaterial() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      top: { value: srgb(0.6, 0.6, 0.6) },
-      horizon: { value: srgb(0.34, 0.34, 0.34) },
-      groundHorizon: { value: srgb(0.26, 0.26, 0.26) },
-      groundBottom: { value: srgb(0.1, 0.1, 0.1) },
+      top: { value: srgb(0.5, 0.55, 0.62) },
+      horizon: { value: srgb(0.9, 0.62, 0.38) },
+      groundHorizon: { value: srgb(0.16, 0.14, 0.13) },
+      groundBottom: { value: srgb(0.03, 0.03, 0.04) },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -81,6 +94,8 @@ function skyMaterial() {
  *  the sky. This takes that part out, for a material lit like the game's. */
 export function reflectOnly(material) {
   const before = material.onBeforeCompile
+  // (three.js tells programs apart by this function's text, which is the same for every material here)
+  material.customProgramCacheKey = () => String(before)
   material.onBeforeCompile = (shader, renderer) => {
     before?.call(material, shader, renderer)
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>',
@@ -93,11 +108,17 @@ export function reflectOnly(material) {
 
 /** The material for one of the maze kit's texture sets (textures/maze/<set>_*): albedo, normal map, and ORM
  *  (occlusion, roughness, metal), plus the pen's glow. */
-export function mazeMaterial(maps) {
+const NIGHT_TINT = { floor: [0.2, 0.21, 0.235], pen: [0.2, 0.21, 0.235], cliff: [0.35, 0.36, 0.4] }
+export function mazeMaterial(maps, set) {
+  if (set === 'brink') {
+    return new THREE.MeshBasicMaterial({ color: srgb(0.55, 0.2, 1).multiplyScalar(1.7), vertexColors: true, fog: false,
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  }
   const m = new THREE.MeshStandardMaterial({
     map: maps.albedo,
+    color: srgb(...(NIGHT_TINT[set] ?? [0.8, 0.79, 0.77])),
     normalMap: maps.normal,
-    normalScale: new THREE.Vector2(1, -1), // glTF-style tangents, as GLTFLoader sets them up
+    normalScale: new THREE.Vector2(1.6, -1.6), // glTF-style tangents, as GLTFLoader sets them up
     aoMap: maps.orm,
     roughnessMap: maps.orm,
     metalnessMap: maps.orm,
@@ -106,7 +127,8 @@ export function mazeMaterial(maps) {
   })
   if (maps.emission) {
     m.emissiveMap = maps.emission
-    m.emissive = new THREE.Color(0xffffff)
+    m.emissive = PIPES // (this very colour, not a copy: they all change together)
+    m.emissiveIntensity = 4.5 * (set === 'pen' ? 0.4 : 1)
   }
   return reflectOnly(m)
 }
@@ -133,31 +155,33 @@ const WOBBLE = /* glsl */ `
 `
 
 export const JELLY = {
-  slock: { color: srgb(0.85, 0.0, 0.06), alpha: 0.72, glow: srgb(0.45, 0.0, 0.03) },
-  swurm: { color: srgb(0.2, 0.75, 0.12), alpha: 0.72, glow: srgb(0.02, 0.18, 0.0) },
-  scared: { color: srgb(0.15, 0.3, 1.0), alpha: 0.72, glow: srgb(0.02, 0.08, 0.5) },
-  flash: { color: srgb(1, 1, 1), alpha: 0.72, glow: srgb(0.6, 0.6, 0.6) },
+  slock: { color: srgb(1, 0.03, 0.05), glow: srgb(0.45, 0.0, 0.03) },
+  swurm: { color: srgb(0.12, 0.85, 0.1), glow: srgb(0.02, 0.35, 0.02) },
+  scared: { color: srgb(0.15, 0.3, 1.0), glow: srgb(0.02, 0.08, 0.5) },
+  flash: { color: srgb(1, 1, 1), glow: srgb(0.6, 0.6, 0.6) },
 }
 
-/** See-through jelly, bent by the wobble. `wobble` holds its uniforms (sway, squish, squishAxis), shared with its
- *  outline. */
-export function jellyMaterial(look, wobble) {
-  const m = new THREE.MeshStandardMaterial({
-    color: look.color.clone(),
-    emissive: look.glow.clone(),
-    roughness: 0.05,
-    metalness: 0,
-    transparent: true,
-    opacity: look.alpha,
-    depthWrite: false,
-  })
+/** Wet jelly (jelly.gdshader), bent by the wobble: what's behind shows through it, bent and tinted, and it glows
+ *  where it's seen edge-on. `frame.behind`: the picture without any jelly in it (see post.js). */
+export function jellyMaterial(look, wobble, frame) {
+  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.08, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03 })
+  const own = (m.userData.own = { tint: { value: look.color.clone() }, inner: { value: look.glow.clone() },
+    heat: { value: 0 }, bright: { value: 1.6 }, behind: frame.behind, viewport: frame.viewport })
+  m.color.copy(look.color).multiplyScalar(0.28)
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, wobble)
+    Object.assign(shader.uniforms, wobble, own)
     shader.vertexShader = WOBBLE + shader.vertexShader
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 wobbled = position;
         wobble(wobbled, objectNormal);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = wobbled;')
+    shader.fragmentShader = `uniform vec3 tint, inner; uniform float heat, bright; uniform sampler2D behind; uniform vec2 viewport;
+      ` + shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+        float seen = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float edge = pow(1.0 - seen, 2.2);
+        vec3 through = texture2D(behind, gl_FragCoord.xy / viewport + vec2(-normal.x, normal.y) * 0.04).rgb;
+        totalEmissiveRadiance = through * tint * 1.1 + inner * bright * (0.12 + 0.9 * edge) + tint * tint * edge * bright * 0.45
+          + heat * (tint * 0.5 + (tint + vec3(0.0, 0.06, 0.002)) * edge * 3.0);`)
   }
   return reflectOnly(m)
 }
@@ -238,9 +262,9 @@ export function jellyOutlineMaterial(wobble, frame) {
 // ------------------------------------------------------------------ pellets (orb.gdshader, outline.gdshader)
 
 export const ORBS = {
-  pellet: { radius: 0.115, height: 0.3, bob: 0.06, color: srgb(0.25, 0.55, 1.0), glow: srgb(0.1, 0.35, 1.2) },
-  gold: { radius: 0.14, height: 0.3, bob: 0.06, color: srgb(1.0, 0.75, 0.1), glow: srgb(1.3, 0.8, 0.1) },
-  power: { radius: 0.23, height: 0.6, bob: 0.12, color: srgb(1.0, 0.85, 0.15), glow: srgb(1.2, 0.85, 0.1) },
+  pellet: { radius: 0.115, height: 0.3, bob: 0.06, color: srgb(0.25, 0.55, 1.0), },
+  gold: { radius: 0.14, height: 0.3, bob: 0.06, color: srgb(1.0, 0.75, 0.1), },
+  power: { radius: 0.23, height: 0.6, bob: 0.12, color: srgb(1.0, 0.85, 0.15), },
 }
 
 const BOB = /* glsl */ `
@@ -248,18 +272,45 @@ const BOB = /* glsl */ `
   attribute vec3 bob; // phase, speed (rad/s), height
 `
 
-/** See-through glowing orbs, drawn as one batch; each bobs at its own pace (the `bob` attribute). */
+/** Glowing orbs (orb.gdshader), drawn as one batch: a hot middle and a glassy rim, bright enough to bloom; each bobs at
+ *  its own pace (the `bob` attribute). */
 export function orbMaterial(look, clock) {
-  const m = new THREE.MeshStandardMaterial({
-    color: look.color, emissive: look.glow, roughness: 0.05, metalness: 0,
-    transparent: true, opacity: 0.72, depthWrite: false,
+  return new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), time: clock, tint: { value: look.color } },
+    vertexShader: BOB + /* glsl */ `
+      #include <fog_pars_vertex>
+      varying vec3 vN, vV;
+      void main() {
+        vec3 p = position;
+        p.y += sin((time + bob.x) * bob.y) * bob.z;
+        vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+        vN = normalMatrix * normal;
+        vV = -mvPosition.xyz;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 tint;
+      varying vec3 vN, vV;
+      #include <fog_pars_fragment>
+      void main() {
+        float seen = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
+        gl_FragColor = vec4(tint * (0.25 + 1.8 * (0.35 + 1.4 * pow(seen, 4.0) + pow(1.0 - seen, 3.0))), 1.0);
+        #include <fog_fragment>
+      }`,
   })
-  m.onBeforeCompile = (shader) => {
-    shader.uniforms.time = clock
-    shader.vertexShader = BOB + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed.y += sin((time + bob.x) * bob.y) * bob.z;`)
-  }
-  return reflectOnly(m)
+}
+
+/** The light an orb throws on the floor under it (in the game, screen-space light does it). */
+export function poolMaterial(look) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { tint: { value: look.color } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform vec3 tint; varying vec2 vUv;
+      void main() { float d = max(0.0, 1.0 - length(vUv)); gl_FragColor = vec4(tint * 0.16 * d * d, 1.0); }`,
+  })
 }
 
 /** The black ring round an orb: a camera-facing square with everything but a thin ring cut away. */
