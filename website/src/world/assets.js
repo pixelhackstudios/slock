@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 
-const BASE = `${import.meta.env.BASE_URL}world/`
+const at = (file) => `${import.meta.env.BASE_URL}world/${file}?v=${import.meta.env.FILES}` // (see vite.config.js)
 const TEXTURE_SETS = ['floor', 'cap', 'wall', 'cliff', 'ramp', 'pen']
 // ... and what the first screen can do without: it comes with the rest of the course.
 const LATER = ['controller']
@@ -44,7 +44,7 @@ export class Assets {
     }
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const loader = new THREE.TextureLoader()
-    const texture = (name, colour) => loader.loadAsync(`${BASE}textures/${name}.webp`).then((t) => {
+    const texture = (name, colour) => loader.loadAsync(at(`textures/${name}.webp`)).then((t) => {
       t.flipY = false // glTF's UVs
       t.wrapS = t.wrapT = THREE.RepeatWrapping
       t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace
@@ -59,12 +59,12 @@ export class Assets {
     }))
     const [textures, layout, jelly, models, first, stage, block] = await Promise.all([
       sets,
-      fetch(`${BASE}world.json`).then((r) => r.json()).then(tick),
-      this.gltf.loadAsync(`${BASE}jelly.glb`).then(tick),
-      Promise.all(MODELS.map((name) => this.gltf.loadAsync(`${BASE}models/${name}.glb`).then(tick))),
-      this.gltf.loadAsync(`${BASE}section-0.glb`).then(tick),
-      this.gltf.loadAsync(`${BASE}stage.glb`).then(tick),
-      this.gltf.loadAsync(`${BASE}block.glb`).then(tick),
+      fetch(at('world.json')).then((r) => r.json()).then(tick),
+      this.gltf.loadAsync(at('jelly.glb')).then(tick),
+      Promise.all(MODELS.map((name) => this.gltf.loadAsync(at(`models/${name}.glb`)).then(tick))),
+      this.gltf.loadAsync(at('section-0.glb')).then(tick),
+      this.gltf.loadAsync(at('stage.glb')).then(tick),
+      this.gltf.loadAsync(at('block.glb')).then(tick),
     ])
     this.textures = Object.fromEntries(textures)
     this.layout = layout.sections
@@ -79,7 +79,7 @@ export class Assets {
 
   /** The models the first screen can do without. */
   async later() {
-    await Promise.all(LATER.map(async (name) => { this.models[name] = (await this.gltf.loadAsync(`${BASE}models/${name}.glb`)).scene }))
+    await Promise.all(LATER.map(async (name) => { this.models[name] = (await this.gltf.loadAsync(at(`models/${name}.glb`))).scene }))
   }
 
   get sectionCount() { return this.layout.length }
@@ -87,7 +87,7 @@ export class Assets {
   /** Section `i` (its layout and mesh). */
   async section(i) {
     if (i === 0) return this.first
-    const gltf = await this.gltf.loadAsync(`${BASE}section-${i}.glb`)
+    const gltf = await this.gltf.loadAsync(at(`section-${i}.glb`))
     return { ...this.layout[i], scene: gltf.scene }
   }
 }

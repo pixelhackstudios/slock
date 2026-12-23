@@ -9,7 +9,7 @@ export function setupFilm(chapter, reduced) {
   let near = false
 
   const play = () => {
-    if (!video.src) video.src = `${import.meta.env.BASE_URL}${video.dataset.src}`
+    if (!video.src) video.src = `${import.meta.env.BASE_URL}${video.dataset.src}?v=${import.meta.env.FILES}`
     video.play().catch(() => {})
   }
   new IntersectionObserver(([e]) => {
