@@ -6,7 +6,7 @@ extends CanvasLayer
 ## keeps running while the game is paused.
 
 signal name_submitted(name: String)
-signal play_again
+signal chosen(what: String)        # from a menu: RESUME, RESTART, PLAY AGAIN, STAY, QUIT, or one of the tutorial's
 
 const RED := Color(1.0, 0.25, 0.33)
 const CYAN := Color(0.35, 0.75, 1.0)
@@ -16,6 +16,7 @@ const BOARD_WIDTH := 460.0
 const ITEM_WIDTH := 330.0         # the welcome screen: one model and its words ...
 const MODEL_PX := 76.0            # ... the model's little window ...
 const ITEM_GAP := 18.0            # ... and the space between items
+const PATIENCE := 0.7             # seconds the game-over screen ignores A: you may have been firing slugs
 
 var _font: Font                    # Slock's own typeface: headings and numbers
 var _status: Control               # the in-game numbers (hidden on the title screen)
@@ -30,7 +31,9 @@ var _steel: Label
 var _power: Label
 var _flash: ColorRect
 var _screen: Control               # the pause, title or game-over screen, rebuilt each time it's shown
-var _name_box: LineEdit
+var _name_box: NameBox
+var _hint: Label                   # what the buttons do on this screen ...
+var _hints: Array[String] = []     # ... with the mouse and keys, and with a controller
 var _help: Label                   # the controls line along the bottom, for the mouse or the controller
 
 
@@ -91,8 +94,8 @@ func show_slugs(count: int, aiming: bool, pad: bool) -> void:
 		_slugs.text = "SLUGS x%d — %s TO AIM" % [count, "A" if pad else "CLICK"]
 	else:
 		_slugs.text = "NO SLUGS"
-	var controls := "Stick: tilt    RT: brake" if pad else "Mouse: tilt    W: brake    Space: look"
-	_help.text = "%s    Esc: pause    R: restart" % controls
+	_help.text = "Left stick: tilt    RT: brake    Right stick: look    Start: pause" if pad \
+		else "Mouse: tilt    W: brake    Space: look    Esc: pause    R: restart"
 
 
 ## Lives left (under the score).
@@ -118,34 +121,35 @@ func hide_screen() -> void:
 	_status.visible = true
 
 
-func show_pause() -> void:
+## Paused; `why` is a line under it, if it wasn't the player's idea. The tutorial has choices of its own.
+func show_pause(why := "", choices: Array[String] = ["RESUME", "RESTART", "QUIT"]) -> void:
 	_clear_screen()
-	_dim(0.5)
-	var y := _h() * 0.4
-	_label(_screen, "PAUSED", 52, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y)
-	_label(_screen, "Esc to resume    R to restart    Q to quit", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y + 76, false)
+	_dim(0.6)
+	var tall := 136 + Menu.ROW * choices.size() + 26 + 40
+	var y := minf(_h() * 0.28, _h() - tall)
+	_label(_screen, "PAUSED", 72, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y)
+	_label(_screen, why, 18, PELLET_CREAM, HORIZONTAL_ALIGNMENT_CENTER, y + 92)
+	_menu(choices, y + 136)
+	_how(y + tall - 40, "Esc: resume    R: restart    Q: quit", "A: choose    B: resume")
 
 
-## The title screen: the name, the credit, how to play, the leaderboard.
+## Over the title screen: leaving?
+func show_quit() -> void:
+	_clear_screen()
+	_dim(0.78)
+	var y := _h() * 0.36
+	_label(_screen, "QUIT SLOCK?", 52, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y)
+	_menu(["STAY", "QUIT"], y + 96, true)
+
+
+## The title screen, or a lesson: nothing of the HUD's (it's all in intro.gd, or lesson.gd).
 func show_title() -> void:
 	_clear_screen()
 	_status.visible = false
-	_dim(0.45)
-	var y := _h() * 0.14
-	_label(_screen, "A PIXELHACK STUDIOS PRODUCTION  ·  IN ASSOCIATION WITH SCOTT O'NANSKI", 16,
-		Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_CENTER, y - 40, false)
-	_label(_screen, "SLOCK", 96, RED, HORIZONTAL_ALIGNMENT_CENTER, y)
-	_label(_screen, "tilt the world with the mouse  ·  climb forever", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER,
-		y + 130, false)
-	_board(_h() * 0.36, 0)
-	var start := _label(_screen, "CLICK or SPACE to start   ·   H for how to play   ·   Q to quit", 18, Color.WHITE,
-		HORIZONTAL_ALIGNMENT_CENTER, 0)
-	start.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	start.offset_top = -90
 
 
-## The welcome screen: what Slock is and what everything in it does, each next to its model, turning. Shown the first
-## time the game runs, and from the title screen with H.
+## The welcome screen: what Slock is and what everything in it does, each next to its model, turning. From the title
+## screen, with Y or H.
 func show_welcome() -> void:
 	_clear_screen()
 	_status.visible = false
@@ -181,7 +185,7 @@ func show_welcome() -> void:
 		for item in items:
 			grid.add_child(_welcome_item(_welcome_model(item[0]), item[1], item[2], width))
 		page.add_child(grid)
-	var go := _text("CLICK or SPACE to play   ·   Esc for the title", 18, Color.WHITE, true)
+	var go := _text("A, ENTER or CLICK to play   ·   B or ESC to go back", 18, Color.WHITE, true)
 	go.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 10
@@ -194,7 +198,7 @@ func show_welcome() -> void:
 static func _welcome_parts() -> Array:
 	return [
 		["THE GOAL", "climb forever", [
-			["slock", "TILT THE BOARD", "Move the mouse to tilt the board, and Slock slides downhill."],
+			["slock", "TILT THE BOARD", "Push the left stick or move the mouse, and Slock slides downhill."],
 			["gate", "OPEN THE GATE", "Eat every blue pellet to open it. Go through to climb to the next floor."],
 			["key", "OR FIND THE KEY", "It's in the side room, and opens the gate, pellets or not."]]],
 		["TIME", "you start with %d seconds; when they run out, the run is over" % Main.START_TIME, [
@@ -356,23 +360,32 @@ func show_game_over(reason: String, summary: String, ask_name: bool, rank: int) 
 	y += 130
 	if ask_name:
 		_label(_screen, "NEW HIGH SCORE — enter your name", 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y)
-		_name_box = LineEdit.new()
-		_name_box.text = Leaderboard.last_name()
-		_name_box.max_length = 12
-		_name_box.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_name_box.add_theme_font_size_override("font_size", 26)
-		_name_box.select_all_on_focus = true
-		_name_box.text_submitted.connect(func(_t): _submit_name())
-		_centre(_name_box, y + 36, 300, 48)
-		var submit := _button("Submit", y + 96, 140)
+		_name_box = NameBox.new(Leaderboard.last_name(), PATIENCE)
+		_name_box.done.connect(_submit_name)
+		_centre(_name_box, y + 80, 480, 68)
+		var submit := _button("Done", y + 216, 140)
+		submit.focus_mode = Control.FOCUS_NONE
 		submit.pressed.connect(_submit_name)
-		_name_box.grab_focus.call_deferred()
+		_how(y + 280, "Type your name, then Enter", "Up and down: letter    Left and right: move    B: delete    A: done")
 		return
 	if rank > 0:
 		_label(_screen, "You placed #%d!" % rank, 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y)
 	_board(y + 40, rank)
-	var again := _button("Play again (Enter)", y + 40 + 36 + Leaderboard.MAX * 28 + 30, 200)
-	again.pressed.connect(func(): play_again.emit())
+	y += 40 + 36 + Leaderboard.MAX * 28 + 24
+	_menu(["PLAY AGAIN", "QUIT"], y, true, PATIENCE)
+
+
+## Things to choose from, `top` pixels down: what's chosen goes out as `chosen`.
+func _menu(choices: Array[String], top: float, across := false, patience := 0.0) -> void:
+	var menu := Menu.new(choices, across, patience)
+	menu.chosen.connect(func(what: String): chosen.emit(what))
+	_centre(menu, top, 640, menu.custom_minimum_size.y)
+
+
+## A line saying what the buttons do: the mouse and keys' or the controller's, whichever was touched last.
+func _how(top: float, keys: String, pad: String) -> void:
+	_hint = _label(_screen, "", 16, Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_CENTER, top, false)
+	_hints = [keys, pad]
 
 
 func _submit_name() -> void:
@@ -413,6 +426,7 @@ func _clear_screen() -> void:
 	for n in _screen.get_children():
 		n.queue_free()
 	_name_box = null
+	_hint = null
 
 
 func _dim(alpha: float) -> void:
@@ -444,6 +458,8 @@ func _centre(control: Control, top: float, width: float, height: float) -> void:
 
 func _process(delta: float) -> void:
 	_flash.color.a = maxf(0.0, _flash.color.a - delta * 0.5)
+	if _hint != null:
+		_hint.text = _hints[1 if Pad.using else 0]
 
 
 func _full_rect(parent: Node) -> Control:

@@ -12,14 +12,18 @@ extends Node3D
 ## Slugs: left click (A on a controller) to aim (the game freezes; tilt picks a direction), again to fire, right
 ## click (B) to back out: it kills the first swurm or breaks the first inner wall in its way. Slugs are a store: unspent
 ## ones carry over, pickups add to it, and each gate adds a growing allowance on top. Powerups float in each section and come back 10 s after being taken.
-## Mouse (or left stick) tilts the board; lanes on the floor show Slock's row and column out to the walls. Esc
-## pauses, R restarts, Q quits (from the title or pause screens).
-## Runs start from the title screen; a good score goes on the local leaderboard (leaderboard.gd). The welcome screen
-## (how to play) shows the first time the game runs, and from the title screen with H.
+## Mouse (or left stick) tilts the board; lanes on the floor show Slock's row and column out to the walls. Esc (Start)
+## pauses, R restarts, Q quits (from the title or pause screens). Everything can be done with a controller alone (pad.gd):
+## the screens are menus (menu.gd), and if it's unplugged in play the game pauses.
+## The first run starts from the title screen, which is the intro (intro.gd): A, Enter or a click dives into the maze; the
+## first time anyone plays, into the tutorial (lesson.gd, a scene of its own), which is also on X or T there and dives
+## back into the maze when it's done. The welcome screen (how to play) is on Y or H. A good score goes on the local
+## leaderboard (leaderboard.gd).
 
-enum State { TITLE, PLAYING, PAUSED, OVER, WELCOME }
+enum State { TITLE, WELCOME, LEAVING, DIVING, PLAYING, PAUSED, OVER }
 
-const WELCOME_SEEN := "user://welcome_seen" # there once the welcome screen has been shown
+const LESSONS_SEEN := "user://welcome_seen" # there once you've been through the tutorial, or skipped it (or, before
+                                  # there was one, read how to play)
 
 const START_TIME := 35.0
 const PELLET_TIME := 1.0          # seconds each pellet adds
@@ -64,6 +68,8 @@ const STEEL_WHITE := Color(0.6, 0.72, 0.9) # ... and steel
 const BOOST_ACCEL := 80.0         # the climb ramp's booster pushes this hard uphill ...
 const BOOST_SPEED := 15.0         # ... up to this speed, then launches Slock off the top
 
+static var straight_in := false   # just out of the tutorial: into the maze without stopping at the title
+
 var sections := {}                # index -> Section
 var seed := 0                     # this run's layouts
 var slock: Slock
@@ -72,7 +78,9 @@ var sounds: Sounds
 var night: Night
 var rush: Rush
 var shout: Shout
+var gun: Gun                      # aims and fires the slugs (the game is frozen while it aims)
 var hud: Hud
+var intro: Intro                  # until the first run starts
 var state := State.TITLE
 var now := 0.0                    # game clock, seconds
 var power_until := 0.0
@@ -91,13 +99,11 @@ var _sealed_up_to := -1           # sections whose exit has been walled up behin
 var slugs := START_SLUGS
 var _slug_allowance := START_SLUGS # added at each gate, one more each time
 var lives := START_LIVES
-var _flying: Array[Slug] = []
-var aiming := false               # slug aim mode: the game is frozen, tilt picks the direction, click fires
-var _aim := Vector2i(0, 1)        # the direction picked (on the grid: +y is up the course)
-var _aim_mark: MeshInstance3D     # translucent red block over what the slug would hit
+var _dial: LevelIndicator
 var _lanes: Array[MeshInstance3D] = [] # lanes along Slock's row and column (see _show_lanes)
 var _steel_until := 0.0
 var _run_started := 0             # msec, so the click that starts a run doesn't fire a slug
+var _learning := false            # diving into the tutorial, not the maze
 var _end_reason := ""             # the game-over screen, kept to redraw it after the name is entered
 var _end_summary := ""
 
@@ -124,19 +130,20 @@ func _ready() -> void:
 	shout = Shout.new()
 	shout.target = slock
 	rig.add_child(shout)
+	gun = Gun.new(slock, rig, rush, shout)
+	gun.hit.connect(_on_slug_hit)
+	add_child(gun)
 
-	var level := LevelIndicator.new()
-	level.rig = rig
-	add_child(level)
+	_dial = LevelIndicator.new()
+	_dial.rig = rig
+	add_child(_dial)
 	hud = Hud.new()
 	add_child(hud)
 	hud.name_submitted.connect(_on_name_submitted)
-	hud.play_again.connect(_start_run)
-	_aim_mark = MeshInstance3D.new()
-	_aim_mark.mesh = BoxMesh.new()
-	_aim_mark.mesh.material = Section._glass(Color(1.0, 0.08, 0.08, 0.45), Color(0.7, 0.0, 0.0), 0.2)
-	_aim_mark.visible = false
-	add_child(_aim_mark)
+	hud.chosen.connect(_on_chosen)
+	var pad := Pad.new()
+	pad.lost.connect(_on_pad_lost)
+	add_child(pad)
 	var lane_look := StandardMaterial3D.new()
 	lane_look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	lane_look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -151,9 +158,16 @@ func _ready() -> void:
 		_lanes.append(lane)
 
 	_start_run(false)
-	if not FileAccess.file_exists(WELCOME_SEEN):
-		_show_welcome()
-		FileAccess.open(WELCOME_SEEN, FileAccess.WRITE)
+	intro = Intro.new(slock, rig, rush.sparks)
+	intro.landed.connect(_landed)
+	add_child(intro)
+	Curtain.open()
+	if straight_in:
+		straight_in = false
+		intro.stand()
+		state = State.DIVING # (the buttons do nothing now)
+		await get_tree().create_timer(0.12).timeout
+		_dive()
 
 
 ## Adds a node that stops while the game is paused.
@@ -195,10 +209,7 @@ func _start_run(play := true) -> void:
 	slugs = START_SLUGS
 	_slug_allowance = START_SLUGS
 	lives = START_LIVES
-	for slug in _flying:
-		slug.queue_free()
-	_flying.clear()
-	_set_aiming(false)
+	gun.clear()
 	_steel_until = 0.0
 	slock.set_steel(false)
 	get_tree().paused = false
@@ -210,18 +221,52 @@ func _start_run(play := true) -> void:
 		state = State.TITLE
 		rig.input_enabled = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_dial.visible = false
 		hud.show_title()
 
 
-## How to play, over the waiting course (from the title screen).
+## How to play, over the title screen.
 func _show_welcome() -> void:
 	state = State.WELCOME
+	intro.cover(true)
 	hud.show_welcome()
+
+
+func _back_to_title() -> void:
+	state = State.TITLE
+	intro.cover(false)
+	hud.show_title()
+
+
+## From the title screen into the maze: the run starts when the camera gets there. Or (`to_learn`) into the tutorial: it
+## goes dark on the way down, and comes up on the first lesson.
+func _dive(to_learn := false) -> void:
+	state = State.DIVING
+	_learning = to_learn
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud.show_title() # (nothing but the view)
+	intro.cover(false)
+	intro.dive()
+	sounds.big_pop()
+	if to_learn:
+		Curtain.close(get_tree(), "res://tutorial.tscn", Intro.DIVE - Curtain.CLOSE)
+	else:
+		sounds.start_music()
+
+
+func _landed() -> void:
+	if _learning:
+		return
+	intro.queue_free()
+	intro = null
+	rush.landed_back(slock.global_position)
+	_begin()
 
 
 ## The run starts: the clock goes and the board is yours.
 func _begin() -> void:
 	state = State.PLAYING
+	_dial.visible = true
 	sounds.start_music()
 	rig.input_enabled = true
 	rig.reset_mouse()
@@ -246,12 +291,32 @@ func _on_name_submitted(player: String) -> void:
 	hud.show_game_over(_end_reason, _end_summary, false, rank)
 
 
-func _set_paused(paused: bool) -> void:
+## From one of the HUD's menus.
+func _on_chosen(what: String) -> void:
+	match what:
+		"RESUME":
+			_set_paused(false)
+		"RESTART", "PLAY AGAIN":
+			_start_run()
+		"STAY":
+			_back_to_title()
+		"QUIT":
+			get_tree().quit()
+
+
+## The controller in use was unplugged, or its battery died: hold everything.
+func _on_pad_lost() -> void:
+	if state == State.PLAYING and rig.using_pad:
+		gun.stop()
+		_set_paused(true, "CONTROLLER DISCONNECTED")
+
+
+func _set_paused(paused: bool, why := "") -> void:
 	state = State.PAUSED if paused else State.PLAYING
 	get_tree().paused = paused
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
 	if paused:
-		hud.show_pause()
+		hud.show_pause(why)
 	else:
 		hud.hide_screen()
 
@@ -261,41 +326,76 @@ func score() -> int:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if state in [State.TITLE, State.WELCOME]:
+		_title_input(event)
+		return
+	if state == State.DIVING:
+		return
+	if event is InputEventJoypadButton and event.pressed:
+		_pad_button(event.button_index)
+		return
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo:
-		if state == State.TITLE:
-			if key.keycode == KEY_SPACE:
-				_begin()
-			elif key.keycode == KEY_H:
-				_show_welcome()
-			elif key.keycode == KEY_Q:
-				get_tree().quit()
-		elif state == State.WELCOME:
-			if key.keycode == KEY_SPACE:
-				_begin()
-			elif key.keycode == KEY_ESCAPE:
-				state = State.TITLE
-				hud.show_title()
-		elif key.keycode == KEY_Q and state == State.PAUSED:
+		if key.keycode == KEY_Q and state == State.PAUSED:
 			get_tree().quit()
-		elif key.keycode == KEY_R or (state == State.OVER and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		elif key.keycode == KEY_R and state != State.LEAVING:
 			_start_run() # (while the name box is up, it takes the keys itself)
-		elif key.keycode == KEY_ESCAPE and state != State.OVER and not aiming:
+		elif key.keycode == KEY_ESCAPE and state == State.LEAVING:
+			_back_to_title()
+		elif key.keycode == KEY_ESCAPE and state != State.OVER and not gun.aiming:
 			_set_paused(state == State.PLAYING)
-	elif event is InputEventMouseButton and event.pressed and state in [State.TITLE, State.WELCOME]:
-		_begin()
 	elif event is InputEventMouseButton and event.pressed and state == State.PLAYING:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED # e.g. back after switching windows
 		elif event.button_index == MOUSE_BUTTON_LEFT and Time.get_ticks_msec() - _run_started > 500:
 			_on_fire_click()
-		elif event.button_index == MOUSE_BUTTON_RIGHT and aiming:
-			_set_aiming(false) # back out: the slug stays in the store
-	elif event is InputEventJoypadButton and event.pressed and state == State.PLAYING:
-		if event.button_index == JOY_BUTTON_A and Time.get_ticks_msec() - _run_started > 500:
-			_on_fire_click() # the controller's left click
-		elif event.button_index == JOY_BUTTON_B and aiming:
-			_set_aiming(false) # ... and right click: back out, the slug stays in the store
+		elif event.button_index == MOUSE_BUTTON_RIGHT and gun.aiming:
+			gun.stop() # back out: the slug stays in the store
+
+
+## A controller's button, once past the title. (Choosing from a menu, and putting your name in, they do themselves.)
+func _pad_button(button: JoyButton) -> void:
+	match state:
+		State.PLAYING:
+			if button == JOY_BUTTON_A and Time.get_ticks_msec() - _run_started > 500:
+				_on_fire_click() # the left click
+			elif button == JOY_BUTTON_B and gun.aiming:
+				gun.stop() # the right click: back out, the slug stays in the store
+			elif button == JOY_BUTTON_START and not gun.aiming:
+				_set_paused(true)
+		State.PAUSED:
+			if button in [JOY_BUTTON_START, JOY_BUTTON_B]:
+				_set_paused(false)
+		State.LEAVING:
+			if button == JOY_BUTTON_B:
+				_back_to_title()
+		State.OVER:
+			if button == JOY_BUTTON_START:
+				_start_run()
+
+
+## The title screen's buttons, and how to play's: play, tutorial, how to play, back, quit.
+func _title_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	var key: Key = event.keycode if event is InputEventKey else KEY_NONE
+	var button: JoyButton = event.button_index if event is InputEventJoypadButton else JOY_BUTTON_INVALID
+	if key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] or button in [JOY_BUTTON_A, JOY_BUTTON_START] \
+			or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		_dive(not FileAccess.file_exists(LESSONS_SEEN))
+	elif state == State.WELCOME:
+		if key == KEY_ESCAPE or button == JOY_BUTTON_B:
+			_back_to_title()
+	elif key == KEY_T or button == JOY_BUTTON_X:
+		_dive(true)
+	elif key == KEY_H or button == JOY_BUTTON_Y:
+		_show_welcome()
+	elif key == KEY_Q:
+		get_tree().quit()
+	elif button == JOY_BUTTON_B: # easily pressed once too often, so it asks
+		state = State.LEAVING
+		intro.cover(true)
+		hud.show_quit()
 
 
 # ------------------------------------------------------------------ sections
@@ -337,9 +437,9 @@ func _release_swurms(s: Section) -> void:
 func _process(delta: float) -> void:
 	if state == State.PAUSED:
 		return
-	if aiming:
-		_update_aim()
-		hud.show_slugs(slugs, true, rig.using_pad)
+	if gun.aiming:
+		gun.look(sections[current])
+		hud.show_slugs(slugs, true, Pad.using)
 		_show_lanes(sections[current])
 		return
 	now += delta
@@ -362,7 +462,7 @@ func _process(delta: float) -> void:
 			_end_run("OUT OF TIME")
 	hud.show_status(score(), time_left, here.pellets_left(), maxf(0.0, power_until - now), height,
 		Section.block_of(height))
-	hud.show_slugs(slugs, false, rig.using_pad)
+	hud.show_slugs(slugs, false, Pad.using)
 	hud.show_lives(lives)
 	hud.show_steel(maxf(0.0, _steel_until - now))
 	rush.show_state(power_until - now, _steel_until - now, time_left if state == State.PLAYING else START_TIME)
@@ -399,7 +499,7 @@ func _lane_goes(here: Section, from: Vector2i, t: Vector2i) -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if state != State.PLAYING or aiming:
+	if state != State.PLAYING or gun.aiming:
 		return
 	var p := slock.global_position
 	_progress = maxf(_progress, -p.z)
@@ -423,11 +523,11 @@ func _physics_process(delta: float) -> void:
 	if p.y < here.floor_y - FALL_DISTANCE:
 		_fall(here)
 		return
-	_fly_slugs(delta)
+	gun.fly(delta)
 	if slock.launching:
 		return # nothing gets eaten mid-hop
-	_climb_ramp(here, p)
-	_side_ramp(here, p)
+	climb_ramp(here, slock)
+	side_ramp(here, slock)
 	_tick_steel(here, p)
 	here.respawn_powerups(now, here.tile_under(p))
 
@@ -471,11 +571,7 @@ func _physics_process(delta: float) -> void:
 			shout.say("POWER!", Color(0.12, 0.35, 1.0), "EAT THE SWURMS  ·  +%d SECONDS" % POWER_TIME)
 
 	for swurm in here.swurms:
-		if swurm.eaten:
-			continue
-		var d := p - swurm.head_position()
-		var reach := HIT_REACH * here.tile
-		if absf(d.x) >= reach or absf(d.y) >= slock.height or absf(d.z) >= reach:
+		if swurm.eaten or not swurm.touches(p, slock.height):
 			continue
 		if now < _steel_until:
 			_kill_swurm(swurm, "SMASHED")
@@ -490,7 +586,8 @@ func _physics_process(delta: float) -> void:
 
 ## The climb ramp's booster: heading uphill it speeds Slock up the ramp, and at the top launches it in a hop
 ## onto the 4th tile of the maze. (The first section's start corridor is flat: no booster.)
-func _climb_ramp(here: Section, p: Vector3) -> void:
+static func climb_ramp(here: Section, slock: Slock) -> void:
+	var p := slock.global_position
 	if here.index == 0 or not here.on_ramp(p):
 		return
 	var uphill := slock.linear_velocity.dot(Vector3.FORWARD)
@@ -505,7 +602,8 @@ func _climb_ramp(here: Section, p: Vector3) -> void:
 
 ## The side ramp: slide down and it brakes you to a stop just inside the side room; head back up and its
 ## booster speeds you up it and launches you onto the 4th tile into the maze.
-func _side_ramp(here: Section, p: Vector3) -> void:
+static func side_ramp(here: Section, slock: Slock) -> void:
+	var p := slock.global_position
 	if not here.on_side_ramp(p):
 		return
 	var up := here.side_uphill()
@@ -627,94 +725,28 @@ func _tick_steel(here: Section, p: Vector3) -> void:
 	slock.set_steel(left > 0.0 and (left > 1.0 or fmod(left, 0.25) > 0.125))
 	if left <= 0.0 or rig.tilt.length() < 0.25:
 		return
-	if here.blast_wall(here.tile_under(p) + _tilt_step()):
+	if here.blast_wall(here.tile_under(p) + rig.grid_step()):
 		_bonus += STEEL_WALL_POINTS
-		rush.wall_smashed(here.tile_centre(here.tile_under(p) + _tilt_step()))
+		rush.wall_smashed(here.tile_centre(here.tile_under(p) + rig.grid_step()))
 		shout.points(STEEL_WALL_POINTS)
 
-
-## The grid direction the board slopes down (N/E/S/W): the same gravity Slock feels.
-func _tilt_step() -> Vector2i:
-	var g := rig.gravity_dir()
-	if absf(g.x) > absf(g.z):
-		return Vector2i(1 if g.x > 0.0 else -1, 0)
-	return Vector2i(0, 1 if g.z < 0.0 else -1) # rows run up the course, along -Z
 
 
 ## First left click: the game freezes in aim mode; tilting picks the direction and the one thing it would hit glows
 ## red. A second left click fires; a right click backs out without spending the slug.
 func _on_fire_click() -> void:
-	if aiming:
-		_fire_slug()
+	if gun.aiming:
+		gun.fire(sections[current])
+		slugs -= 1
 	elif slugs <= 0:
-		shout.say("NO SLUGS", Color(0.45, 0.48, 0.55), "", 0.7)
+		shout.say("NO SLUGS", Gun.GREY, "", 0.7)
 	else:
-		_set_aiming(true)
-		_update_aim()
+		gun.aim(sections[current])
 
 
-func _set_aiming(on: bool) -> void:
-	aiming = on
-	get_tree().paused = on
-	rig.process_mode = Node.PROCESS_MODE_ALWAYS if on else Node.PROCESS_MODE_PAUSABLE # tilt still works
-	_aim_mark.visible = false
-
-
-func _update_aim() -> void:
-	if rig.tilt.length() >= 0.25:
-		_aim = _tilt_step()
-	var target := _slug_target()
-	_aim_mark.visible = not target.is_empty()
-	if _aim_mark.visible:
-		_aim_mark.position = target[0]
-		_aim_mark.mesh.size = Vector3.ONE * target[1] * 1.08
-
-
-## The first swurm or inner wall within the slug's range along the aim, walking the grid out from Slock's tile:
-## [centre, size], or empty. Outer walls and a locked gate stop the search (they can't be shot).
-func _slug_target() -> Array:
-	var here: Section = sections[current]
-	var from := here.tile_under(slock.global_position)
-	for i in range(1, Slug.RANGE + 1):
-		var t := from + _aim * i
-		for swurm in here.swurms:
-			if not swurm.eaten and here.tile_under(swurm.head_position()) == t:
-				return [swurm.head_position(), here.tile]
-		if here.tile_at(t.x, t.y) == Section.WALL:
-			if here.is_inner_wall(t):
-				return [here.tile_centre(t) + Vector3.UP * here.tile * 0.5, here.tile]
-			return []
-		if t == here.exit_tile() and not here.gate_open():
-			return []
-	return []
-
-
-func _fire_slug() -> void:
-	_set_aiming(false)
-	slugs -= 1
-	var dir := Vector3(_aim.x, 0, -_aim.y)
-	var slug := Slug.fire(slock.global_position, dir, sections[current])
-	_game(slug)
-	_flying.append(slug)
-	rush.fired(slock.global_position, dir)
-
-
-func _fly_slugs(delta: float) -> void:
-	for slug: Slug in _flying.duplicate():
-		var hit: Slug.Hit = slug.step(delta)
-		match hit:
-			Slug.Hit.FLYING:
-				rush.slug_flies(slug.position, slug.dir)
-				continue
-			Slug.Hit.SWURM:
-				_kill_swurm(slug.swurm_hit, "ZAPPED")
-			Slug.Hit.WALL:
-				rush.wall_smashed(slug.position)
-				shout.say("BREACHED!", SLUG_GOLD, "", 0.9)
-			Slug.Hit.MISS:
-				shout.say("MISS", Color(0.45, 0.48, 0.55), "", 0.6)
-		_flying.erase(slug)
-		slug.queue_free()
+func _on_slug_hit(what: Slug.Hit, swurm: Swurm) -> void:
+	if what == Slug.Hit.SWURM:
+		_kill_swurm(swurm, "ZAPPED")
 
 
 ## A hit: Slock and the swurm are knocked ~3 tiles apart, and it steals a third of your time. Still touching

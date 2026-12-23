@@ -74,6 +74,11 @@ func start_music() -> void:
 		linear_to_db(MUSIC_VOLUME), MUSIC_FADE).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
+## Fade the music out (leaving for another scene, which starts its own).
+func stop_music(seconds: float) -> void:
+	create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(_music, "volume_db", -60.0, seconds)
+
+
 ## After the main theme, the theme-0xx songs in a shuffled order, reshuffled each time round (never the same song
 ## twice in a row).
 func _next_song() -> void:

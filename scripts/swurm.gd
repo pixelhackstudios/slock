@@ -74,6 +74,13 @@ func head_position() -> Vector3:
 	return _head.position
 
 
+## Whether its head is touching Slock, at `p` and `height` tall.
+func touches(p: Vector3, height: float) -> bool:
+	var d := p - _head.position
+	var reach := Main.HIT_REACH * section.tile
+	return absf(d.x) < reach and absf(d.y) < height and absf(d.z) < reach
+
+
 ## Leave the pen at `time` (seconds, game clock).
 func release_at(time: float) -> void:
 	_release_at = time

@@ -17,6 +17,10 @@ extends Node3D
 ## Collision is two static bodies, neither with seams to snag on: the floor, one continuous surface of triangles
 ## (normal friction), and the walls, slabs merged into long runs so each straight wall is one flat face (no friction,
 ## so sliding along a wall never brakes).
+##
+## The intro's stage and the tutorial's lessons hand their own map in through `given_layout` (set before adding the
+## section, and `near_edge` too if it isn't the first): it's used as it is, with one swurm for each 'S'. If its top line
+## has an exit ('_') there's a gate in it; if not, the middle column is x = 0.
 
 const BASE_BLOCK := 60            # "resolution": blocks are BLOCK/60 tiles across, 2 smaller each section...
 const BLOCK_STEP := 2
@@ -49,9 +53,11 @@ const SLIME_PER_SWURM := 24       # smears each swurm's slime can have out: a bi
 var pellets := {}                 # Vector2i(col, row) -> what floats there (Eaten): pellet, power pellet, clock, key
 var _prev_floor := 0.0            # where the climb ramp starts from: the previous section's floor
 var _side := Vector3i(-1, -1, -1) # the side ramp: first col, last col, row (-1: none)
+var _room: Rect2i                 # the side room's bounds
 var _exit_sealed := false
 var sliced := false               # build a little each frame (sections streamed in ahead), not all at once
 var built := false                # finished building: safe to play on
+var given_layout: Array[String] = [] # its own map, instead of maze_gen's (see the top)
 var _seed := 0
 var _slice_from := 0
 
@@ -92,7 +98,9 @@ func _init(section_index: int, seed: int) -> void:
 
 func _ready() -> void:
 	_slice_from = Time.get_ticks_usec()
-	if sliced: # generate on another thread while the game runs on
+	if not given_layout.is_empty():
+		layout = given_layout
+	elif sliced: # generate on another thread while the game runs on
 		var task := WorkerThreadPool.add_task(func(): layout = MazeGen.layout(index, _seed))
 		while not WorkerThreadPool.is_task_completed(task):
 			await _frame
@@ -137,13 +145,14 @@ func _process(_delta: float) -> void:
 ## The section's swurms, at home in its pen (or, with no room for a pen, anywhere well clear of the entry).
 func _add_swurms() -> void:
 	var homes := swurm_homes.duplicate()
-	if homes.is_empty():
+	var count := MazeGen.swurm_count(index) if given_layout.is_empty() else homes.size()
+	if homes.is_empty() and count > 0:
 		for col in width:
 			for row in range(maze_start + 5, length - 2):
 				if is_crawlable(Vector2i(col, row)):
 					homes.append(Vector2i(col, row))
 	homes.shuffle()
-	for k in MazeGen.swurm_count(index):
+	for k in count:
 		var swurm := Swurm.new(self, homes[k % homes.size()])
 		swurm.tiles_per_second = MazeGen.swurm_speed(index)
 		add_child(swurm)
@@ -164,7 +173,8 @@ func reset() -> void:
 	_powerups_due.clear()
 	_pellets_left = 0
 	await _spawn_pellets()
-	close_gate()
+	if given_layout.is_empty() or layout[0].contains("_"):
+		close_gate()
 
 
 ## Where Slock starts a run: the first tile of the start corridor, resting on the floor.
@@ -199,6 +209,8 @@ func _parse() -> void:
 	for line in layout:
 		width = maxi(width, line.length())
 	centre = layout[0].find("_")
+	if centre < 0:
+		centre = width / 2 # a map with no exit
 	maze_left = layout[0].find("#")
 	maze_right = layout[0].rfind("#")
 	# The maze proper starts where its outer walls do; below that is the climb ramp.
@@ -241,6 +253,7 @@ func _parse() -> void:
 				swurm_homes.append(Vector2i(col, row))
 			tiles[col][row] = kind
 			levels[col][row] = level
+	_room = _room_rect()
 
 
 ## Floor centre of a tile, in world space.
@@ -417,9 +430,16 @@ const NIGHT_TINT := {             # what the night does to a set's own colour (t
 }
 const PIPE_AMBER := Color(1.0, 0.62, 0.3) # the glowing pipes' usual colour ...
 const PIPE_GLOW := 4.5            # ... and how bright they are
+const BRINK_COLOR := Color(0.55, 0.2, 1.0) # the light along the brink of every pit and open edge ...
+const BRINK_GLOW := 1.7           # ... how bright it is ...
+const BRINK_LINE := 0.05          # ... how wide its line is, blocks ...
+const BRINK_FADE := 0.3           # ... and how far a faint glow from it reaches over the floor, and (twice that) down the drop
 
 var _strips: Array[MeshInstance3D] = []
-var _cliff_quads := 0             # quads in the cliff surface of the strip being built
+static var _brink: StandardMaterial3D
+
+var _cliff_quads := 0             # quads in the cliff surface of the strip being built ...
+var _brink_quads := 0             # ... and in its lit brinks
 var _tops: Array = []             # ... and its tiles' tops (see _top), from column _tops_from: _tops[col][row]
 var _tops_from := 0
 
@@ -440,6 +460,9 @@ func _build_strip(i: int) -> void:
 	var cliff := SurfaceTool.new()
 	cliff.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_cliff_quads = 0
+	var brink := SurfaceTool.new()
+	brink.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_brink_quads = 0
 	var h := tile * 0.5
 	var bot := _bottom()
 	var c0 := i * STRIP
@@ -454,6 +477,9 @@ func _build_strip(i: int) -> void:
 			column[row] = _top(col, row)
 		_tops.append(column)
 	for col in range(c0, c1):
+		# (Whether there's a pit in the next column either way: only then can there be one across a tile's corner.)
+		var by_pits: bool = (col > 0 and tiles[col - 1].find(VOID, maze_start) >= 0) \
+			or (col + 1 < width and tiles[col + 1].find(VOID, maze_start) >= 0)
 		for row in length:
 			var kind: int = tiles[col][row]
 			if kind == VOID:
@@ -492,6 +518,13 @@ func _build_strip(i: int) -> void:
 					var b: Vector2 = xz[face[4]]
 					_quad(cliff, Vector3(a.x, bot, a.y), Vector3(a.x, f[face[3]], a.y), Vector3(b.x, f[face[4]], b.y),
 						Vector3(b.x, bot, b.y), FACE_NORMALS[k], ref)
+					if _is_brink(Vector2i(col, row), n):
+						_light_brink(brink, Vector3(a.x, f[0], a.y), Vector3(b.x, f[0], b.y), FACE_NORMALS[k], kind == FLOOR)
+			if by_pits and kind == FLOOR:
+				for c: Array in CORNERS:
+					if _is_brink(Vector2i(col, row), Vector2i(col + c[0], row + c[1])) \
+							and tile_at(col + c[0], row) != VOID and tile_at(col, row + c[1]) != VOID:
+						_light_corner(brink, Vector3(xz[c[2]].x, f[0], xz[c[2]].y), Vector3(-c[0], 0, c[1]))
 	_tops.clear()
 
 	var mesh := ArrayMesh.new()
@@ -511,6 +544,9 @@ func _build_strip(i: int) -> void:
 	if _cliff_quads > 0:
 		cliff.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _look("cliff"))
+	if _brink_quads > 0:
+		brink.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _brink_look())
 	if _strips[i] != null:
 		_strips[i].queue_free()
 	var mi := MeshInstance3D.new()
@@ -578,6 +614,61 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, norm
 		st.set_tangent(tangent)
 		st.set_uv(Vector2((p.z if absf(normal.x) > 0.5 else p.x) / tile + 0.5, (ref - p.y) / tile))
 		st.add_vertex(p)
+
+
+## Whether you'd fall going from tile `t` to `to`: off the floor into a pit or over an open edge. (Not where the next
+## section joins on, past the exit, nor off the near end, which only the title's stage has.) A wall round a pit counts too,
+## so the light goes all the way round.
+func _is_brink(t: Vector2i, to: Vector2i) -> bool:
+	if to.y < 0 or tile_at(to.x, to.y) != VOID or levels[t.x][t.y] == Level.CLIMB or levels[t.x][t.y] == Level.SIDE:
+		return false
+	if tiles[t.x][t.y] == WALL:
+		return _maze_rect().has_point(to) or _room.has_point(to)
+	return t.y != length - 1 or to.y < length or t.x != centre
+
+
+## Light one side of a brink, from `a` to `b` along the floor's edge (`out`: towards the drop): a line on the floor
+## fading out behind it (`on_floor`: not under a wall), and a glow down the drop.
+func _light_brink(st: SurfaceTool, a: Vector3, b: Vector3, out: Vector3, on_floor: bool) -> void:
+	var up := Vector3.UP * 0.004 * tile # clear of the floor, and of the cliff
+	var line := -out * BRINK_LINE * tile
+	if on_floor:
+		_brink_quad(st, a + up, b + up, b + up + line, a + up + line, [1.0, 1.0, 1.0, 1.0])
+		var fade := -out * BRINK_FADE * tile
+		_brink_quad(st, a + up + line, b + up + line, b + up + fade, a + up + fade, [0.1, 0.1, 0.0, 0.0])
+	var off := out * 0.004 * tile
+	var down := Vector3.DOWN * BRINK_FADE * 2.0 * tile
+	_brink_quad(st, a + off, b + off, b + off + down, a + off + down, [0.2, 0.2, 0.0, 0.0])
+
+
+## Join two lit sides round a pit's corner, on the tile that only touches it there. `into`: from the corner into the tile.
+func _light_corner(st: SurfaceTool, at: Vector3, into: Vector3) -> void:
+	at += Vector3.UP * 0.004 * tile
+	for part in [[BRINK_LINE, [1.0, 1.0, 1.0, 1.0]], [BRINK_FADE, [0.1, 0.0, 0.0, 0.0]]]:
+		var x := Vector3(into.x * part[0] * tile, 0, 0)
+		var z := Vector3(0, 0, into.z * part[0] * tile)
+		_brink_quad(st, at, at + x, at + x + z, at + z, part[1])
+
+
+## A quad of light, this bright at each corner.
+func _brink_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, bright: Array) -> void:
+	_brink_quads += 1
+	var p := [a, b, c, d]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_color(Color.WHITE * float(bright[i]))
+		st.add_vertex(p[i])
+
+
+static func _brink_look() -> StandardMaterial3D:
+	if _brink == null:
+		_brink = StandardMaterial3D.new()
+		_brink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_brink.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_brink.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_brink.disable_fog = true
+		_brink.vertex_color_use_as_albedo = true
+		_brink.albedo_color = BRINK_COLOR * BRINK_GLOW
+	return _brink
 
 
 ## The material for one of the kit's texture sets (textures/maze/<set>_*.png).
@@ -902,6 +993,10 @@ func blast_wall(t: Vector2i) -> bool:
 	return true
 
 
+func _maze_rect() -> Rect2i:
+	return Rect2i(maze_left, maze_start, maze_right - maze_left + 1, length - maze_start)
+
+
 ## The side room's bounds (all its own tiles), or an empty rect without one.
 func _room_rect() -> Rect2i:
 	var r := Rect2i()
@@ -917,13 +1012,11 @@ func _room_rect() -> Rect2i:
 ## walled-up tiles go too. Returns how many traps were closed.
 func close_traps(standing: Vector2i) -> int:
 	var changed: Array[Vector2i] = []
-	var maze := Rect2i(maze_left, maze_start, maze_right - maze_left + 1, length - maze_start)
-	var room := _room_rect()
 	var doorways: Array[Vector2i] = [Vector2i(centre, maze_start), exit_tile(), standing]
 	if has_side_ramp():
 		doorways.append(Vector2i(_side.y + 1 if _side_rises_right() else _side.x - 1, _side.z))
 		doorways.append(Vector2i(_side.x - 1 if _side_rises_right() else _side.y + 1, _side.z))
-	for area in [[maze, Level.MAIN], [room, Level.LOW]]:
+	for area in [[_maze_rect(), Level.MAIN], [_room, Level.LOW]]:
 		var r: Rect2i = area[0]
 		for col in range(r.position.x, r.end.x):
 			for row in range(r.position.y, r.end.y):

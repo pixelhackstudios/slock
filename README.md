@@ -4,7 +4,7 @@
 
 Tilt the world to slide a jelly block through an endless, procedurally generated maze.
 
-**[Visit the Slock website](https://pixelhackstudios.github.io/slock/)** to tilt the real maze in your browser and watch a run.
+**[Visit the Slock website](https://pixelhackstudios.github.io/slock/)** to fly through the real maze in your browser and watch a run.
 
 ## ▶ Download & play
 
@@ -41,10 +41,12 @@ Make the top ten and your name goes on the leaderboard (it's kept on your comput
 | **Right click** (**B** on a gamepad) | Cancel aiming (keeps the slug) |
 | **W** (gamepad right trigger) | Brake — the trigger is gentle to firm, a full pull holds Slock still |
 | **Hold Space** and move the mouse (gamepad right stick) | Look around the maze |
-| **H** | How to play (from the title screen) |
-| **Esc** | Pause |
-| **R** | Restart |
-| **Q** | Quit (from the title or pause screen) |
+| **Enter** or click (**A** on a gamepad) | Start, from the title screen (the first time, with the tutorial) |
+| **T** (**X** on a gamepad) | Tutorial (from the title screen) |
+| **H** (**Y** on a gamepad) | How to play (from the title screen) |
+| **Esc** (**Start** on a gamepad) | Pause, and in the tutorial, skip ahead |
+| **R** (from the pause menu on a gamepad) | Restart |
+| **Q** (**B** on the title screen, or the pause menu, on a gamepad) | Quit (from the title or pause screen) |
 
 ### Moving
 
@@ -55,7 +57,7 @@ Make the top ten and your name goes on the leaderboard (it's kept on your comput
 - Slock stays centred in the corridors. At a junction, tilt toward an open side and it lines up with the opening
   and goes in.
 - **Lanes** on the floor show the row and column Slock is on, out to the walls: the ways you can go from here.
-- **Holes and open edges are deadly.** Fall off and you lose a life: you start again at the gate you came in by,
+- **Holes and open edges are deadly.** They glow violet. Fall off and you lose a life: you start again at the gate you came in by,
   with the section just as you left it. You start with **3 lives**; lose the last one and the run is over.
 
 ### The clock

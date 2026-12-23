@@ -6,7 +6,7 @@ the logo.
     python3 art-work/models.py [options]          (with Blender's Python module: pip install bpy)
 
 Options:
-    --only PART[,PART...]           build just those parts: kit, textures, pickups, logo, or one texture set by name
+    --only PART[,PART...]           build just those parts: kit, textures, pickups, intro, logo, or one texture set by name
                                     (default: everything)
     --quick                         low sample counts, for a fast look
     --preview DIR                   also render a preview of each model into DIR
@@ -25,6 +25,9 @@ It writes:
                                     cliff
     models/<pickup>.glb             the powerups and pickups, with their materials: clear_dots, steel, slug_pack,
                                     extra_slug, close_traps, clock, key, slug, gate, chevron
+    models/logo.glb                 the SLOCK wordmark's letters, for the intro screen: letter_S, letter_L... each
+                                    standing on its own origin
+    models/controller.glb           the controller on the intro screen, its moving parts separate, each about its pivot
     textures/logo.png               the SLOCK wordmark, 2560x640 on a transparent background
 
 Units: one block (tile) is 1.0. Blender is Z-up; the glTF files come out Y-up, which is what Godot uses. Shapes are
@@ -772,13 +775,13 @@ def kit_floor():
     return kit_piece("floor", verts, [(0, 1, 2, 3)], normals, uvs)
 
 
-def export_glb(path, objects, materials=True):
+def export_glb(path, objects, materials=True, tangents=True):
     bpy.ops.object.select_all(action="DESELECT")
     for ob in objects:
         ob.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True,
-                              export_normals=True, export_tangents=True,
+                              export_normals=True, export_tangents=tangents,
                               export_materials="EXPORT" if materials else "NONE",
                               export_animations=False, export_extras=False)
     print("wrote", os.path.relpath(path, ROOT))
@@ -1332,22 +1335,206 @@ def logo_jelly():
     return m
 
 
+def solid_outline(name, outlines, depth, edge, x=0.0, rings=3):
+    """A curve that fills 2D outlines (a hole winds the other way) `depth` thick each way, its edges rounded by `edge`."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions, cu.fill_mode = "2D", "BOTH"
+    cu.extrude = depth
+    cu.bevel_depth, cu.offset, cu.bevel_resolution = edge, -edge, rings
+    for outline in outlines:
+        sp = cu.splines.new("POLY")
+        sp.points.add(len(outline) - 1)
+        for k, v in enumerate(outline):
+            sp.points[k].co = (v[0] + x, v[1], 0, 1)
+        sp.use_cyclic_u = True
+    return cu
+
+
+def to_mesh(name, curve, material=None):
+    """A mesh object from a curve or text."""
+    tmp = link(bpy.data.objects.new(name, curve))
+    bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(tmp)
+    me.materials.clear()
+    if material is not None:
+        me.materials.append(material)
+    return link(bpy.data.objects.new(name, me))
+
+
+def stand(ob, at=(0, 0, 0)):
+    """Something made lying down (x right, y up, z towards you) stood up to face the camera, its origin at `at`."""
+    turn = Matrix.Rotation(math.radians(90), 4, "X")
+    bpy.context.view_layer.update()
+    ob.data.transform(turn @ ob.matrix_world)
+    ob.matrix_world = Matrix.Translation(turn @ Vector(at))
+    return ob
+
+
+def build_logo_model():
+    """The wordmark's letters as models (the game gives them their concrete)."""
+    reset()
+    letters, x = [], 0.0
+    for (outlines, width), letter in zip(logo_letters(), "SLOCK"):
+        ob = to_mesh(f"letter_{letter}", solid_outline(letter, outlines, LOGO_DEPTH, LOGO_EDGE, -width / 2))
+        letters.append(smooth_by_angle(stand(ob, (x + width / 2, 0, 0)), 35))
+        x += width + LOGO_GAP
+    export_glb(os.path.join(MODELS, "logo.glb"), letters, materials=False, tangents=False)
+
+
+# ------------------------------------------------------------------------------------------------- the controller
+#
+# Slock's own controller, for the intro screen: no maker's design or marks. It's made like the maze: white ceramic with
+# a lit seam round it, like the pipe in the walls, and dark working parts. The place in the middle is Slock's: the game
+# puts it there. Two units wide, facing the camera; made lying down (x right, y up, z out of its face), then stood up.
+
+PAD_FACE = 0.17                  # how far its face is in front of its middle
+PAD_SEAM = 0.125                 # ... and how far the lit seam is
+PAD_LEFT = (-0.61, 0.13)         # the left stick ...
+PAD_RIGHT = (0.29, -0.15)        # ... the right one ...
+PAD_CROSS = (-0.29, -0.15)       # ... the cross ...
+PAD_BUTTONS = (0.61, 0.13)       # ... and the middle of the four buttons
+PAD_SLOCK = (0.0, 0.17)
+
+
+def pad_shell(ceramic, seam):
+    """The body: a slab with two grips melted into it, cut round the edge of its face for the lit seam."""
+    half = [(0, .43), (.34, .43), (.46, .50), (.80, .47), (.98, .28), (1.08, -.40), (1.02, -.80), (.80, -.86),
+            (.62, -.56), (.44, -.42), (0, -.42)]
+    round_ = [0, .06, .06, .16, .16, .3, .12, .12, .2, .14, 0]
+    points = half[:-1] + [half[-1]] + [(-x, y) for x, y in reversed(half[1:-1])]
+    radii = round_[:-1] + [0] + list(reversed(round_[1:-1]))
+    slab = to_mesh("slab", solid_outline("slab", [fillet(points, radii, 8)], PAD_FACE - 0.13, 0.13, rings=6))
+    parts = [slab]
+    for side in (-1, 1):
+        grip = uv_sphere("grip", 1.0, segments=32, rings=20)
+        grip.scale = (0.21, 0.50, 0.22)
+        grip.rotation_euler = (math.radians(-14), 0, math.radians(9 * side))
+        grip.location = (0.87 * side, -0.40, -0.10)
+        parts.append(grip)
+    shell = join("shell", parts)
+    melt = shell.modifiers.new("melt", "REMESH")
+    melt.mode, melt.voxel_size = "VOXEL", 0.016
+    smooth = shell.modifiers.new("smooth", "SMOOTH")
+    smooth.factor, smooth.iterations = 0.5, 14
+    thin = shell.modifiers.new("thin", "DECIMATE")
+    thin.ratio = 0.22
+    apply_modifiers(shell)
+    core = copy_objects([shell])[0]
+    core.data.materials.clear()
+    core.data.materials.append(seam)
+    core.data.update()
+    normals = [v.normal.copy() for v in core.data.vertices]
+    for v, n in zip(core.data.vertices, normals):
+        v.co -= n * 0.007
+    halves = []
+    for side in (-1, 1):                          # the front and the back, a little apart
+        part = copy_objects([shell])[0]
+        bm = bmesh.new()
+        bm.from_mesh(part.data)
+        cut = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, PAD_SEAM + 0.017 * side),
+                                     plane_no=(0, 0, side), clear_inner=True)
+        rim = [e for e in cut["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+        inward = bmesh.ops.extrude_edge_only(bm, edges=rim)["geom"]
+        for v in [v for v in inward if isinstance(v, bmesh.types.BMVert)]:
+            v.co -= Vector((v.normal.x, v.normal.y, 0)).normalized() * 0.03
+        bm.to_mesh(part.data)
+        bm.free()
+        part.data.materials.clear()
+        part.data.materials.append(ceramic)
+        halves.append(smooth_by_angle(part, 50))
+    bpy.data.objects.remove(shell)
+    for p in core.data.polygons:
+        p.use_smooth = True
+    return halves + [core]
+
+
+def pad_stick(name, dark, rubber):
+    """A thumbstick about the point it leans on: a stem and a dished cap with a knurled rim."""
+    stem = cylinder("stem", 0.062, 0.12, 24, dark, location=(0, 0, 0.05))
+    cap = lathe("cap", [(0.0, 0.094), (0.10, 0.098), (0.132, 0.112), (0.136, 0.136), (0.128, 0.150), (0.108, 0.152),
+                        (0.07, 0.138), (0.0, 0.135)], 48, rubber)
+    grips = [rounded_box("knurl", (0.012, 0.012, 0.026), 0.004, 2, dark,
+                         location=(0.136 * math.cos(a), 0.136 * math.sin(a), 0.131))
+             for a in (k * math.tau / 28 for k in range(28))]
+    return join(name, [stem, cap] + grips)
+
+
+def build_controller():
+    reset()
+    ceramic = material("pad_ceramic", srgb(0.90, 0.89, 0.87), rough=0.30, coat=0.5)
+    dark = material("pad_dark", srgb(0.13, 0.135, 0.155), rough=0.42, metal=0.25)
+    rubber = material("pad_rubber", srgb(0.20, 0.205, 0.23), rough=0.62)
+    seam = material("pad_seam", srgb(1.0, 0.62, 0.25), rough=0.3, emit=srgb(1.0, 0.5, 0.12), strength=1.8)
+    white = material("pad_letters", srgb(1, 1, 1), rough=0.4, emit=srgb(1, 1, 1), strength=0.7)
+    out = []
+    f = PAD_FACE
+
+    # What doesn't move: the shell, and the dark dishes the sticks, the cross and Slock sit in.
+    still = pad_shell(ceramic, seam)
+    core = still.pop()
+    dish = [(0.206, f - .02), (0.200, f + .016), (0.186, f + .024), (0.172, f + .018), (0.160, f + .004), (0.0, f + .003)]
+    for at in (PAD_LEFT, PAD_RIGHT):
+        still.append(lathe("dish", dish, 56, dark, location=(*at, 0)))
+    still.append(lathe("dish", [(0.192, f - .01), (0.186, f + .012), (0.174, f + .016), (0.162, f + .003), (0.0, f + .002)],
+                       56, dark, location=(*PAD_CROSS, 0)))
+    square = [fillet([(-.13, -.13), (.13, -.13), (.13, .13), (-.13, .13)], [.06] * 4, 8),
+              fillet([(-.085, -.085), (-.085, .085), (.085, .085), (.085, -.085)], [.026] * 4, 8)]
+    still.append(to_mesh("home", solid_outline("home", square, 0.03, 0.012), dark))
+    still[-1].location = (*PAD_SLOCK, f)
+    for side in (-1, 1):
+        pill = fillet([(-.045, -.017), (.045, -.017), (.045, .017), (-.045, .017)], [.0165] * 4, 6)
+        still.append(to_mesh("pill", solid_outline("pill", [pill], 0.012, 0.006), dark))
+        still[-1].location = (0.235 * side, 0.17, f + .004)
+    out.append(stand(join("shell", still)))
+    out.append(stand(join("seam", [core])))
+
+    # What does, each about its own pivot.
+    out.append(stand(pad_stick("stick_l", dark, rubber), (*PAD_LEFT, f - .045)))
+    out.append(stand(pad_stick("stick_r", dark, rubber), (*PAD_RIGHT, f - .045)))
+    a, b = 0.044, 0.118
+    cross = [(-a, -b), (a, -b), (a, -a), (b, -a), (b, a), (a, a), (a, b), (-a, b), (-a, a), (-b, a), (-b, -a), (-a, -a)]
+    out.append(stand(to_mesh("dpad", solid_outline("dpad", [fillet(cross, [.014, .014, .006] * 4, 4)], 0.03, 0.012), rubber),
+                     (*PAD_CROSS, f + .012)))
+    face = bpy.data.fonts.load(os.path.join(ROOT, "fonts", "slock.ttf"))
+    for letter, dx, dy, rgb in [("A", 0, -1, (0.22, 0.85, 0.25)), ("B", 1, 0, (1.0, 0.18, 0.18)),
+                                ("X", -1, 0, (0.16, 0.45, 1.0)), ("Y", 0, 1, (1.0, 0.68, 0.08))]:
+        look = material(f"pad_{letter}", srgb(*rgb), rough=0.12, emit=srgb(*rgb), strength=0.35, coat=1.0)
+        dome = lathe("dome", [(0.064, -.02), (0.064, 0.0), (0.062, 0.018), (0.052, 0.031), (0.03, 0.038), (0.0, 0.040)],
+                     40, look)
+        text = bpy.data.curves.new("letter", "FONT")
+        text.body, text.font, text.size = letter, face, 0.088
+        text.extrude, text.align_x, text.align_y = 0.004, "CENTER", "CENTER"
+        mark = to_mesh("mark", text, white)
+        xs, ys = [v.co.x for v in mark.data.vertices], [v.co.y for v in mark.data.vertices]
+        mark.location = (-(min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2, 0.038)
+        ring = lathe("ring", [(0.082, -.02), (0.082, 0.004), (0.077, 0.011), (0.068, 0.008), (0.066, -.02)], 40, dark)
+        still_ring = stand(ring, (PAD_BUTTONS[0] + dx * .135, PAD_BUTTONS[1] + dy * .135, f))
+        still_ring.name = f"ring_{letter.lower()}"
+        out.append(still_ring)
+        out.append(stand(join(f"button_{letter.lower()}", [dome, mark]),
+                         (PAD_BUTTONS[0] + dx * .135, PAD_BUTTONS[1] + dy * .135, f)))
+    for side, tag in ((-1, "l"), (1, "r")):
+        bumper = rounded_box("bumper", (0.44, 0.085, 0.15), 0.036, 5, dark)
+        bumper.rotation_euler = (0, 0, math.radians(-5 * side))
+        out.append(stand(join(f"bumper_{tag}", [bumper]), (0.63 * side, 0.495, 0.02)))
+        trigger = rounded_box("trigger", (0.29, 0.26, 0.17), 0.075, 6, rubber, location=(0, 0.10, -0.03))
+        out.append(stand(join(f"trigger_{tag}", [trigger]), (0.63 * side, 0.41, -0.08)))
+    for ob in out:
+        ob.data.name = ob.name
+    print("controller", sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in out), "triangles")
+    export_glb(os.path.join(MODELS, "controller.glb"), out, tangents=False)   # no normal maps on it
+    if PREVIEW:
+        preview("controller", out)
+
+
 def build_logo():
     """Render the wordmark, on a transparent background, to textures/logo.png."""
     sc = reset()
     concrete, jelly = logo_concrete(), logo_jelly()
     x, o_centre = 0.0, None
     for i, (outlines, width) in enumerate(logo_letters()):
-        cu = bpy.data.curves.new(f"letter{i}", "CURVE")
-        cu.dimensions, cu.fill_mode = "2D", "BOTH"
-        cu.extrude = LOGO_DEPTH
-        cu.bevel_depth, cu.offset, cu.bevel_resolution = LOGO_EDGE, -LOGO_EDGE, 3
-        for outline in outlines:
-            sp = cu.splines.new("POLY")
-            sp.points.add(len(outline) - 1)
-            for k, v in enumerate(outline):
-                sp.points[k].co = (v.x + x, v.y, 0, 1)
-            sp.use_cyclic_u = True
+        cu = solid_outline(f"letter{i}", outlines, LOGO_DEPTH, LOGO_EDGE, x)
         cu.materials.append(concrete)
         letter = link(bpy.data.objects.new(f"letter{i}", cu))
         letter.rotation_euler = (math.radians(90), 0, 0)       # stand it up, facing -Y
@@ -1414,6 +1601,9 @@ def main():
             bake_set(name, build, **options)
     if wanted("pickups"):
         build_pickups()
+    if wanted("intro"):
+        build_logo_model()
+        build_controller()
     if wanted("logo"):
         build_logo()
 

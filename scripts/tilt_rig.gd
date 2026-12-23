@@ -38,7 +38,7 @@ var gravity_scale := 1.0          # block size times the section's speed ramp (1
 
 var tilt := Vector2.ZERO          # current tilt, each axis -1..1 (x = screen right, y = screen up)
 var hand := Vector2.ZERO          # where the hand has the board, -1..1: the mouse's or the stick's (the dial shows)
-var using_pad := false            # the stick was used last, not the mouse (it has the tilt, and the hints follow it)
+var using_pad := false            # the stick was used last, not the mouse: it has the tilt
 var _mouse := Vector2.ZERO        # where the mouse has put the board (it stays there between moves)
 var _mouse_peek := Vector2.ZERO   # where the mouse has slid the view while Space is held, -1..1
 var _pivot := Vector3.ZERO
@@ -77,7 +77,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	var pad := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	var pad := Pad.left()
 	if pad.length() > STICK_TAKEOVER:
 		using_pad = true # pushing the stick hands it the board
 
@@ -97,7 +97,7 @@ func _process(delta: float) -> void:
 
 	if target == null:
 		return
-	var trigger := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
+	var trigger := Pad.axis(JOY_AXIS_TRIGGER_RIGHT)
 	var squeeze := clampf((trigger - BRAKE_DEAD) / (1.0 - BRAKE_DEAD), 0.0, 1.0)
 	target.brake = (1.0 if Input.is_key_pressed(KEY_W) else squeeze) if input_enabled else 0.0
 	if not input_enabled or not Input.is_key_pressed(KEY_SPACE):
@@ -114,7 +114,7 @@ func _process(delta: float) -> void:
 ## the screen's right and up, as far as the push, past the stick's dead zone; whichever pushes further. Nothing while
 ## input is off (paused, round over).
 func _peek() -> Vector3:
-	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), -Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	var stick := Pad.right()
 	var push := clampf((stick.length() - PEEK_DEAD) / (1.0 - PEEK_DEAD), 0.0, 1.0)
 	var look := stick.normalized() * push if push > 0.0 else Vector2.ZERO
 	if _mouse_peek.length() > look.length():
@@ -143,6 +143,14 @@ func gravity_dir() -> Vector3:
 	var foreshorten := maxf(0.2, sin(deg_to_rad(pitch)))
 	var dir := (right * tilt.x + fwd * (tilt.y / foreshorten)).normalized()
 	return (Vector3.DOWN + dir * tan(mag * deg_to_rad(MAX_TILT))).normalized()
+
+
+## The grid direction the board slopes down (N/E/S/W): the same gravity Slock feels.
+func grid_step() -> Vector2i:
+	var g := gravity_dir()
+	if absf(g.x) > absf(g.z):
+		return Vector2i(1 if g.x > 0.0 else -1, 0)
+	return Vector2i(0, 1 if g.z < 0.0 else -1) # rows run up the course, along -Z
 
 
 ## Where a flat world direction points on screen, the way the tilt aims (x right, y up): the inverse of
