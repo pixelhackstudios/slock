@@ -5,7 +5,10 @@
 | **Mac** | `Slock-Mac.zip` — extract it, then **right-click `Slock.app` → Open** (it isn't signed by Apple yet) |
 | **Linux** | `Slock-Linux.tar.gz` — extract it, run `Slock/Slock.x86_64` |
 
-### What's new
+### New in 0.15.1
+- **Climbing high no longer slows the game down.** The higher you got, the harder the game had to work to keep up.
+
+### New in 0.15
 - **A whole new look.** The maze hangs in a dark city at night: glowing pellets and wall lights, see-through jelly, and sparks, shockwaves and a shaking camera when you hit things. The faster you go, the wilder it gets.
 - **A proper opening.** The logo slams together, Slock jumps into the O, and you dive through it into the maze.
 - **A tutorial.** Six short, hands-on lessons: moving, the gate, Swurms and power pellets, slugs, the clock and the key, and pits. It runs the first time you play; after that it's on the title screen (**T**, or **X** on a gamepad), and you can skip any of it.
