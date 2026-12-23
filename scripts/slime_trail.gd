@@ -19,6 +19,7 @@ func _init(tile: float, capacity: int) -> void:
 	_tile = tile
 	top_level = true # smears are placed in world space
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # a smear never moves once it's laid
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE
 	multimesh = MultiMesh.new()
