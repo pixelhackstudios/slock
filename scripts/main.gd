@@ -56,6 +56,11 @@ const CLEAR_DOTS_FRACTION := 0.25 # clear-the-dots removes this much of what's l
 
 const LANE_COLOR := Color(1.0, 0.0, 0.0, 0.35) # the lanes along Slock's row and column (alpha: how see-through)
 
+const TEAL := Color(0.05, 0.85, 0.8)   # what's shouted: gates and floors ...
+const SWURM_GREEN := Color(0.3, 0.9, 0.08) # ... swurms ...
+const SLUG_GOLD := Color(1.0, 0.6, 0.06) # ... slugs ...
+const STEEL_WHITE := Color(0.6, 0.72, 0.9) # ... and steel
+
 const BOOST_ACCEL := 80.0         # the climb ramp's booster pushes this hard uphill ...
 const BOOST_SPEED := 15.0         # ... up to this speed, then launches Slock off the top
 
@@ -64,6 +69,9 @@ var seed := 0                     # this run's layouts
 var slock: Slock
 var rig: TiltRig
 var sounds: Sounds
+var night: Night
+var rush: Rush
+var shout: Shout
 var hud: Hud
 var state := State.TITLE
 var now := 0.0                    # game clock, seconds
@@ -105,12 +113,17 @@ static func speed_of(i: int) -> float:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS # handles pause; the game itself stops while paused
-	_setup_lighting()
+	night = Night.new()
+	add_child(night)
 	sounds = _game(Sounds.new())
 	slock = _game(Slock.new())
 	rig = TiltRig.new()
 	rig.target = slock
 	_game(rig)
+	rush = _game(Rush.new(slock, rig))
+	shout = Shout.new()
+	shout.target = slock
+	rig.add_child(shout)
 
 	var level := LevelIndicator.new()
 	level.rig = rig
@@ -189,7 +202,8 @@ func _start_run(play := true) -> void:
 	_steel_until = 0.0
 	slock.set_steel(false)
 	get_tree().paused = false
-	hud.clear_popups()
+	rush.settle()
+	shout.clear()
 	if play:
 		_begin()
 	else:
@@ -214,7 +228,7 @@ func _begin() -> void:
 	_run_started = Time.get_ticks_msec()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	hud.hide_screen()
-	hud.popup("GO!", Color.WHITE, 1.0)
+	shout.say("GO!", Hud.RED, "", 0.7)
 
 
 func _end_run(reason: String) -> void:
@@ -351,6 +365,8 @@ func _process(delta: float) -> void:
 	hud.show_slugs(slugs, false, rig.using_pad)
 	hud.show_lives(lives)
 	hud.show_steel(maxf(0.0, _steel_until - now))
+	rush.show_state(power_until - now, _steel_until - now, time_left if state == State.PLAYING else START_TIME)
+	night.follow(slock.global_position)
 	_show_lanes(here)
 
 
@@ -422,6 +438,8 @@ func _physics_process(delta: float) -> void:
 			sounds.pellet()
 			_pellets_eaten += 1
 			_bonus += GOLD_POINTS if gold else PELLET_POINTS
+			rush.ate(p, gold)
+			shout.points(GOLD_POINTS if gold else PELLET_POINTS)
 			time_left += GOLD_TIME if gold else PELLET_TIME
 			if not gold:
 				_check_gate(here)
@@ -429,13 +447,15 @@ func _physics_process(delta: float) -> void:
 			sounds.pellet()
 			_bonus += CLOCK_POINTS
 			time_left += CLOCK_TIME
-			hud.popup("+%ds!" % CLOCK_TIME, Color(0.4, 0.9, 1.0), 1.4)
+			rush.took(p, Color(0.4, 0.9, 1.0))
+			shout.say("+%d SECONDS" % CLOCK_TIME, Color(0.1, 0.65, 1.0))
 		Section.Eaten.KEY:
 			sounds.pellet()
 			_bonus += KEY_POINTS
 			if not here.gate_open():
-				here.open_gate()
-			hud.popup("KEY!  GATE OPEN", Color(1.0, 0.4, 1.0), 1.6)
+				_open_gate(here)
+			rush.took(p, Color(1.0, 0.4, 1.0))
+			shout.say("KEY!", Color(1.0, 0.2, 0.9), "GATE OPEN", 1.3)
 		Section.Eaten.STEEL, Section.Eaten.CLEAR_DOTS, Section.Eaten.CLOSE_TRAPS, Section.Eaten.SLUG_PACK, \
 				Section.Eaten.EXTRA_SLUG, Section.Eaten.LIFE:
 			here.powerup_taken(now)
@@ -447,7 +467,8 @@ func _physics_process(delta: float) -> void:
 			time_left += POWER_TIME
 			power_until = now + POWER_DURATION
 			_chain = 0
-			hud.popup("POWER!   +%ds" % POWER_TIME, Color(1.0, 0.85, 0.2), 1.2)
+			rush.power(p)
+			shout.say("POWER!", Color(0.12, 0.35, 1.0), "EAT THE SWURMS  ·  +%d SECONDS" % POWER_TIME)
 
 	for swurm in here.swurms:
 		if swurm.eaten:
@@ -457,7 +478,7 @@ func _physics_process(delta: float) -> void:
 		if absf(d.x) >= reach or absf(d.y) >= slock.height or absf(d.z) >= reach:
 			continue
 		if now < _steel_until:
-			_kill_swurm(swurm, "SMASHED!")
+			_kill_swurm(swurm, "SMASHED")
 		elif now < power_until:
 			_eat_swurm(swurm)
 		else:
@@ -502,8 +523,13 @@ func _side_ramp(here: Section, p: Vector3) -> void:
 
 func _check_gate(here: Section) -> void:
 	if here.pellets_left() == 0 and not here.gate_open():
-		here.open_gate()
-		hud.popup("GATE OPEN!", Color(0.3, 1.0, 0.95), 1.5)
+		_open_gate(here)
+		shout.say("GATE OPEN!", TEAL, "GO GO GO", 1.3)
+
+
+func _open_gate(here: Section) -> void:
+	here.open_gate()
+	rush.gate_opened(here.tile_centre(here.exit_tile()))
 
 
 ## Through a gate: a floor higher, a time bonus, and the blocks (and Slock) get smaller.
@@ -514,32 +540,32 @@ func _through_gate(here: Section) -> void:
 	time_left += time_bonus(i)
 	_slug_allowance += 1 # one more each gate, on top of what you carry
 	slugs += _slug_allowance
-	hud.popup("SLUGS x%d" % slugs, Color(1.0, 0.85, 0.3), 1.6)
 	var next := Section.tile_of(i + 1)
 	slock.shrink_to(minf(slock.size, next))
 	rig.zoom = lerpf(1.0, next, 0.5)
-	hud.popup("FLOOR %d   +%ds" % [height, time_bonus(i)], Color(0.3, 1.0, 0.95), 1.6)
-	if Section.block_of(i + 1) < Section.block_of(i):
-		hud.popup("BLOCK %d" % Section.block_of(i + 1), Color.WHITE, 1.6)
+	rush.through_gate(slock.global_position)
+	shout.say("FLOOR %d" % height, TEAL, "+%d SECONDS  ·  SLUGS ×%d  ·  FASTER" % [time_bonus(i), slugs], 1.5)
 
 
 ## Touched while scared: eaten.
 func _eat_swurm(swurm: Swurm) -> void:
-	_kill_swurm(swurm, "CHOMP!")
+	_kill_swurm(swurm, "CHOMP")
 
 
 ## A swurm eaten (or shot, or smashed): points double with each one in a row, up to 1600, and it gives back any
 ## time it stole.
-func _kill_swurm(swurm: Swurm, shout: String) -> void:
+func _kill_swurm(swurm: Swurm, word: String) -> void:
 	var points := SWURM_POINTS << mini(_chain, 3) # 200, 400, 800, 1600
 	_chain += 1
 	_swurms_eaten += 1
 	_bonus += points
 	var refund := swurm.stolen_time
+	rush.splat(swurm.head_position(), now < power_until, _chain)
 	time_left += SWURM_TIME + refund
 	swurm.get_eaten(now, SWURM_RESPAWN)
-	var back := "   +%ds back" % roundi(refund) if refund > 0.05 else ""
-	hud.popup("%s +%d   +%ds%s" % [shout, points, SWURM_TIME, back], Color(0.4, 0.6, 1.0), 1.2)
+	var back := "  ·  +%d BACK" % roundi(refund) if refund > 0.05 else ""
+	shout.say("%s ×%d" % [word, _chain] if _chain > 1 else word + "!", SWURM_GREEN,
+		"+%d  ·  +%d SECONDS%s" % [points, SWURM_TIME, back])
 
 
 # ------------------------------------------------------------------ powerups and slugs
@@ -549,28 +575,34 @@ func _powerup(kind: Section.Eaten, here: Section, p: Vector3) -> void:
 		Section.Eaten.STEEL:
 			sounds.steel()
 			_steel_until = now + STEEL_DURATION
-			hud.popup("SLOCK OF STEEL!", Color(0.85, 0.88, 0.95), 1.4)
+			rush.took(p, STEEL_WHITE)
+			shout.say("SLOCK OF STEEL", STEEL_WHITE, "SMASH THROUGH THE WALLS", 1.3)
 		Section.Eaten.CLEAR_DOTS:
 			sounds.big_pop()
-			hud.popup("-%d DOTS" % here.remove_pellets(CLEAR_DOTS_FRACTION), Color(0.4, 0.65, 1.0), 1.4)
+			rush.took(p, Color(0.4, 0.65, 1.0))
+			shout.say("-%d DOTS" % here.remove_pellets(CLEAR_DOTS_FRACTION), Color(0.12, 0.4, 1.0))
 			_check_gate(here)
 		Section.Eaten.CLOSE_TRAPS:
 			sounds.big_pop()
 			var closed := here.close_traps(here.tile_under(p))
-			hud.popup("TRAPS CLOSED" if closed > 0 else "NO TRAPS HERE", Color(0.4, 1.0, 0.45), 1.4)
+			rush.took(p, Color(0.4, 1.0, 0.45))
+			shout.say("TRAPS CLOSED" if closed > 0 else "NO TRAPS HERE", SWURM_GREEN)
 			_check_gate(here)
 		Section.Eaten.SLUG_PACK:
 			sounds.slug_reload()
 			slugs += SLUG_PACK
-			hud.popup("+%d SLUGS  x%d" % [SLUG_PACK, slugs], Color(1.0, 0.85, 0.3), 1.4)
+			rush.took(p, SLUG_GOLD)
+			shout.say("+%d SLUGS" % SLUG_PACK, SLUG_GOLD, "×%d" % slugs)
 		Section.Eaten.EXTRA_SLUG:
 			sounds.slug_click()
 			slugs += 1
-			hud.popup("+1 SLUG  x%d" % slugs, Color(1.0, 0.85, 0.3), 1.4)
+			rush.took(p, SLUG_GOLD)
+			shout.say("+1 SLUG", SLUG_GOLD, "×%d" % slugs)
 		Section.Eaten.LIFE:
 			sounds.big_pop()
 			lives += 1
-			hud.popup("+1 LIFE  x%d" % lives, Hud.RED, 1.4)
+			rush.took(p, Hud.RED)
+			shout.say("+1 LIFE", Hud.RED, "×%d" % lives)
 
 
 ## Fell off: a life gone. With lives left, Slock is back at the gate this section was entered by (the start, on the
@@ -584,7 +616,8 @@ func _fall(here: Section) -> void:
 	rig.reset_mouse()
 	rig.snap_to_target()
 	sounds.ouch()
-	hud.popup("LIFE LOST   x%d LEFT" % lives, Hud.RED, 1.6)
+	rush.landed_back(slock.global_position)
+	shout.say("LIFE LOST", Hud.RED, "×%d LEFT" % lives, 1.3)
 
 
 ## Slock of Steel: push (tilt) into an inner wall next to you and it breaks. The look blinks back to jelly through
@@ -596,7 +629,8 @@ func _tick_steel(here: Section, p: Vector3) -> void:
 		return
 	if here.blast_wall(here.tile_under(p) + _tilt_step()):
 		_bonus += STEEL_WALL_POINTS
-		hud.toast("+%d" % STEEL_WALL_POINTS)
+		rush.wall_smashed(here.tile_centre(here.tile_under(p) + _tilt_step()))
+		shout.points(STEEL_WALL_POINTS)
 
 
 ## The grid direction the board slopes down (N/E/S/W): the same gravity Slock feels.
@@ -613,7 +647,7 @@ func _on_fire_click() -> void:
 	if aiming:
 		_fire_slug()
 	elif slugs <= 0:
-		hud.popup("NO SLUG", Color.GRAY, 0.8)
+		shout.say("NO SLUGS", Color(0.45, 0.48, 0.55), "", 0.7)
 	else:
 		_set_aiming(true)
 		_update_aim()
@@ -662,6 +696,7 @@ func _fire_slug() -> void:
 	var slug := Slug.fire(slock.global_position, dir, sections[current])
 	_game(slug)
 	_flying.append(slug)
+	rush.fired(slock.global_position, dir)
 
 
 func _fly_slugs(delta: float) -> void:
@@ -669,13 +704,15 @@ func _fly_slugs(delta: float) -> void:
 		var hit: Slug.Hit = slug.step(delta)
 		match hit:
 			Slug.Hit.FLYING:
+				rush.slug_flies(slug.position, slug.dir)
 				continue
 			Slug.Hit.SWURM:
-				_kill_swurm(slug.swurm_hit, "ZAPPED!")
+				_kill_swurm(slug.swurm_hit, "ZAPPED")
 			Slug.Hit.WALL:
-				hud.popup("BREACHED!", Color.WHITE, 1.2)
+				rush.wall_smashed(slug.position)
+				shout.say("BREACHED!", SLUG_GOLD, "", 0.9)
 			Slug.Hit.MISS:
-				hud.popup("MISS...", Color.GRAY, 0.8)
+				shout.say("MISS", Color(0.45, 0.48, 0.55), "", 0.6)
 		_flying.erase(slug)
 		slug.queue_free()
 
@@ -693,44 +730,5 @@ func _swurm_hit(swurm: Swurm, p: Vector3) -> void:
 	time_left -= stolen
 	swurm.stolen_time += stolen
 	hud.flash()
-	hud.popup("-%ds" % roundi(stolen), Color(0.5, 1.0, 0.2), 1.0)
-
-
-func _setup_lighting() -> void:
-	var world_env := WorldEnvironment.new()
-	world_env.environment = environment()
-	add_child(world_env)
-	var sun := sunlight()
-	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.75
-	add_child(sun)
-
-
-## The game's environment: a black background, a grey fill and grey reflections (also lights the welcome screen's
-## models, see hud.gd).
-static func environment() -> Environment:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color.BLACK
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.36, 0.36, 0.36) # neutral grey fill
-	# Reflections: a neutral grey sky, lighter overhead and darker below (the background stays black), so polished
-	# things like Slock of Steel and the pickups' chrome have something to reflect without tinting the tiles.
-	var grey := ProceduralSkyMaterial.new()
-	grey.sky_top_color = Color(0.6, 0.6, 0.6)
-	grey.sky_horizon_color = Color(0.34, 0.34, 0.34)
-	grey.ground_horizon_color = Color(0.26, 0.26, 0.26)
-	grey.ground_bottom_color = Color(0.1, 0.1, 0.1)
-	grey.sun_angle_max = 0.0
-	env.sky = Sky.new()
-	env.sky.sky_material = grey
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	return env
-
-
-## The game's sun (without its shadow).
-static func sunlight() -> DirectionalLight3D:
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-58, 35, 0)
-	sun.light_energy = 1.3
-	return sun
+	rush.stung(swurm.head_position())
+	shout.say("-%d SECONDS" % roundi(stolen), SWURM_GREEN, "SWURMED", 1.0)

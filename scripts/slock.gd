@@ -38,6 +38,7 @@ var _guide_since := 0
 var _target_size := 1.0
 var _hull: CollisionShape3D
 var _jelly: Jelly
+var _lamp: OmniLight3D
 var _launch_from := Vector3.ZERO
 var _launch_to := Vector3.ZERO
 var _launch_t := 0.0
@@ -61,12 +62,24 @@ func _init() -> void:
 	_jelly = Jelly.new(Vector3.ONE)
 	_jelly.body = self
 	add_child(_jelly)
+	_lamp = OmniLight3D.new() # it lights the maze round it
+	_lamp.light_color = Color(1.0, 0.12, 0.08)
+	_lamp.position.y = 0.35
+	add_child(_lamp)
+	set_heat(0.0)
 	set_size_immediate(1.0)
 
 
 ## Slock of Steel's look (see jelly.gd).
 func set_steel(on: bool) -> void:
 	_jelly.set_steel(on)
+
+
+## How hot it runs, 0..1: the faster it goes, the more it glows (see rush.gd).
+func set_heat(heat: float) -> void:
+	_jelly.set_heat(heat)
+	_lamp.light_energy = 3.0 + 3.0 * heat
+	_lamp.omni_range = 4.0 + 2.0 * heat
 
 
 ## Snap to a block size (a new run).

@@ -152,8 +152,9 @@ func _add_swurms() -> void:
 
 ## Put every pellet and pickup back and close the gate (a new run).
 func reset() -> void:
-	for n in _orb_batches + _pickups.values():
+	for n in _orb_batches + _pickups.values() + _lamps.values():
 		n.queue_free()
+	_lamps.clear()
 	_orb_batches.clear()
 	_pickups.clear()
 	_floats.clear()
@@ -411,6 +412,11 @@ const CORNERS := [                # the edge piece's quarter turns: [x side, row
 static var _kit := {}             # kit piece -> its four quarter turns about y: [positions, normals, tangents, uvs]
 static var _kit_triangles := {}   # kit piece -> its triangles, repeated for as many copies as a strip has needed
 static var _looks := {}           # texture set -> material
+const NIGHT_TINT := {             # what the night does to a set's own colour (the rest: see _look)
+	"floor": Color(0.2, 0.21, 0.235), "pen": Color(0.2, 0.21, 0.235), "cliff": Color(0.35, 0.36, 0.4),
+}
+const PIPE_AMBER := Color(1.0, 0.62, 0.3) # the glowing pipes' usual colour ...
+const PIPE_GLOW := 4.5            # ... and how bright they are
 
 var _strips: Array[MeshInstance3D] = []
 var _cliff_quads := 0             # quads in the cliff surface of the strip being built
@@ -588,11 +594,20 @@ static func _look(set_name: String) -> ORMMaterial3D:
 	if ResourceLoader.exists(path % [set_name, "emission"]):
 		m.emission_enabled = true
 		m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY # the texture is the glow
-		m.emission = Color.WHITE
 		m.emission_texture = load(path % [set_name, "emission"])
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.normal_scale = 1.6
+	m.albedo_color = NIGHT_TINT.get(set_name, Color(0.8, 0.79, 0.77))
 	_looks[set_name] = m
+	light_pipes(PIPE_AMBER, 1.0)
 	return m
+
+
+## Light the pipes in the walls, all over the maze: their colour, and how bright (1 is as usual).
+static func light_pipes(color: Color, bright: float) -> void:
+	for set_name in _looks:
+		_looks[set_name].emission = color
+		_looks[set_name].emission_energy_multiplier = PIPE_GLOW * bright * (0.4 if set_name == "pen" else 1.0) # (it's a whole floor)
 
 
 ## Load the maze kit's pieces (once), each in its four quarter turns about y: as modelled (facing +z, or at the near
@@ -949,15 +964,24 @@ var _pellets_left := 0            # blue pellets still uneaten: the gate opens a
 var _heights := {}                # Vector2i(col, row) -> world height of what floats there
 var _slots := {}                  # orbs: Vector2i(col, row) -> [sphere batch, ring batch, instance index]
 var _orb_batches: Array[Node] = []
+var _lamps := {}                  # power pellets: Vector2i(col, row) -> its light
 var _pickups := {}                # clocks, keys and powerups: Vector2i(col, row) -> their model ...
 var _floats := {}                 # ... and how it floats: [home, phase]
 
 
-const ORB_LOOKS := { # Eaten -> [radius, float height, bob height, colour, glow]
-	Eaten.PELLET: [PELLET_RADIUS, PELLET_HEIGHT, PELLET_BOB, Color(0.25, 0.55, 1.0, 0.72), Color(0.1, 0.35, 1.2)],
-	Eaten.GOLD: [GOLD_RADIUS, PELLET_HEIGHT, PELLET_BOB, Color(1.0, 0.75, 0.1, 0.72), Color(1.3, 0.8, 0.1)],
-	Eaten.POWER: [POWER_RADIUS, PICKUP_HEIGHT, PICKUP_BOB, Color(1.0, 0.85, 0.15, 0.72), Color(1.2, 0.85, 0.1)],
+const ORB_LOOKS := { # Eaten -> [radius, float height, bob height, colour]
+	Eaten.PELLET: [PELLET_RADIUS, PELLET_HEIGHT, PELLET_BOB, Color(0.25, 0.55, 1.0)],
+	Eaten.GOLD: [GOLD_RADIUS, PELLET_HEIGHT, PELLET_BOB, Color(1.0, 0.75, 0.1)],
+	Eaten.POWER: [POWER_RADIUS, PICKUP_HEIGHT, PICKUP_BOB, Color(1.0, 0.85, 0.15)],
 }
+
+## An orb's glowing material.
+static func orb_look(color: Color) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/orb.gdshader")
+	m.set_shader_parameter("albedo", color)
+	return m
+
 
 ## The orbs (pellets, gold pellets, power pellets) are drawn in batches, one per look (ORB_LOOKS): thousands of them
 ## in the later sections. They bob on the GPU (orb.gdshader). Clocks and keys are a few separate nodes.
@@ -993,11 +1017,7 @@ func _spawn_pellets() -> void:
 		sphere.height = radius * 2.0
 		sphere.radial_segments = 24
 		sphere.rings = 12
-		var jelly := ShaderMaterial.new()
-		jelly.shader = load("res://scripts/orb.gdshader")
-		jelly.set_shader_parameter("albedo", look[3])
-		jelly.set_shader_parameter("emission", look[4])
-		sphere.material = jelly
+		sphere.material = orb_look(look[3])
 		var ring := QuadMesh.new()
 		var half := radius * 1.6 # room for the ring outside the sphere
 		ring.size = Vector2.ONE * half * 2.0
@@ -1036,6 +1056,14 @@ func _spawn_pellets() -> void:
 				mm.set_instance_custom_data(n, bob)
 			_slots[key] = [batches[0], batches[1], n]
 			_heights[key] = home.y
+			if kind == Eaten.POWER:
+				var lamp := OmniLight3D.new() # a power pellet lights up its corner of the maze
+				lamp.light_color = Color(1.0, 0.62, 0.15)
+				lamp.light_energy = 2.5
+				lamp.omni_range = 3.5 * tile
+				lamp.position = home + Vector3.UP * 0.3 * tile
+				add_child(lamp)
+				_lamps[key] = lamp
 
 
 func _add_pickup(key: Vector2i, kind: Eaten, node: Node3D) -> void:
@@ -1139,6 +1167,9 @@ func _remove_pellet(key: Vector2i) -> void:
 		for mm: MultiMesh in [slot[0], slot[1]]:
 			mm.set_instance_transform(slot[2], Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO)) # gone
 		_slots.erase(key)
+		if _lamps.has(key):
+			_lamps[key].queue_free()
+			_lamps.erase(key)
 		if kind == Eaten.PELLET:
 			_pellets_left -= 1
 	else:

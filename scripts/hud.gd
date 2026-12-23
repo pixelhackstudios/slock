@@ -1,7 +1,7 @@
 class_name Hud
 extends CanvasLayer
 ## The on-screen display: score and lives (top left), remaining time (top centre, blinking red under 10 s), height,
-## pellets left and block size (top right), the power and steel countdowns, the slug count, pop-up messages and the
+## pellets left and block size (top right), the power and steel countdowns, the slug count and the
 ## green flash when a swurm steals time; and the welcome, title, pause and game-over screens, with the leaderboard. It
 ## keeps running while the game is paused.
 
@@ -12,18 +12,12 @@ const RED := Color(1.0, 0.25, 0.33)
 const CYAN := Color(0.35, 0.75, 1.0)
 const POWER_BLUE := Color(0.45, 0.6, 1.0)
 const PELLET_CREAM := Color(1.0, 0.92, 0.7)
-const TOAST_GOLD := Color(1.0, 0.84, 0.3) # points toasts (toast()) ...
-const TOAST_TIME := 0.9           # ... take this long to slide up and fade ...
-const TOAST_RISE := 90.0          # ... rising this many pixels ...
-const TOAST_FROM := 70.0          # ... from this far below the top of the pop-up area ...
-const TOAST_GAP := 0.18           # ... each starting at least this long after the last ...
-const TOAST_LAG := 0.4            # ... but never more than this long after it was earned
 const BOARD_WIDTH := 460.0
 const ITEM_WIDTH := 330.0         # the welcome screen: one model and its words ...
 const MODEL_PX := 76.0            # ... the model's little window ...
 const ITEM_GAP := 18.0            # ... and the space between items
 
-var _font: FontVariation           # bold
+var _font: Font                    # Slock's own typeface: headings and numbers
 var _status: Control               # the in-game numbers (hidden on the title screen)
 var _score: Label
 var _time: Label
@@ -34,9 +28,6 @@ var _slugs: Label
 var _lives: Label
 var _steel: Label
 var _power: Label
-var _popups: VBoxContainer
-var _toasts: Control             # points toasts, sliding up out of the pop-up area (see toast())
-var _next_toast := 0.0            # when the next toast may start (they follow each other)
 var _flash: ColorRect
 var _screen: Control               # the pause, title or game-over screen, rebuilt each time it's shown
 var _name_box: LineEdit
@@ -45,9 +36,7 @@ var _help: Label                   # the controls line along the bottom, for the
 
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_font = FontVariation.new()
-	_font.base_font = ThemeDB.fallback_font
-	_font.variation_embolden = 0.8
+	_font = load("res://fonts/slock.ttf")
 
 	_flash = ColorRect.new()
 	_flash.color = Color(0.4, 1.0, 0.2, 0.0)
@@ -73,17 +62,7 @@ func _init() -> void:
 	_help.offset_top = -36
 	_help.add_theme_color_override("font_shadow_color", Color.TRANSPARENT) # small faded text reads doubled with one
 
-	_popups = VBoxContainer.new()
-	_popups.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_popups.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_popups)
-
-	_toasts = _full_rect(self)
 	_screen = _full_rect(self)
-
-
-func _ready() -> void:
-	_popups.offset_top = _h() * 0.3
 
 
 func _h() -> float:
@@ -126,50 +105,9 @@ func show_steel(left: float) -> void:
 	_steel.text = "STEEL  %.1f" % left if left > 0.0 else ""
 
 
-## A big message in the middle of the screen for `seconds`, fading out over its last second.
-func popup(text: String, color: Color, seconds: float) -> void:
-	var l := _label(_popups, text, 52, color, HORIZONTAL_ALIGNMENT_CENTER, 0)
-	l.set_meta("until", _real_time() + seconds)
-
-
-## A small points toast, like "+20": it slides up out of the pop-up area and fades. One that comes hard on the heels
-## of the last waits TOAST_GAP behind it, so a run of them ripples up instead of piling on top of each other, but
-## never more than TOAST_LAG (smashing through walls fast, they bunch up rather than trail on after it's over).
-func toast(text: String) -> void:
-	var l := _label(_toasts, text, 30, TOAST_GOLD, HORIZONTAL_ALIGNMENT_CENTER, 0)
-	var now := _real_time()
-	var start := maxf(now, minf(_next_toast, now + TOAST_LAG))
-	_next_toast = start + TOAST_GAP
-	l.set_meta("start", start)
-	l.modulate.a = 0.0
-	_slide(l, _real_time())
-
-
-func toast_count() -> int:
-	return _toasts.get_child_count()
-
-
-## Where a toast is at time `t`: waiting (hidden), rising and fading, or done (gone).
-func _slide(l: Label, t: float) -> void:
-	var f: float = (t - l.get_meta("start")) / TOAST_TIME
-	if f >= 1.0:
-		l.queue_free()
-		return
-	var top := _h() * 0.3 + TOAST_FROM - TOAST_RISE * ease(maxf(f, 0.0), 0.5) # quick off the mark, easing up
-	l.offset_top = top
-	l.offset_bottom = top + 40
-	l.modulate.a = 0.0 if f < 0.0 else 1.0 - f * f
-
-
 ## The screen flashes green (a swurm stole time).
 func flash() -> void:
 	_flash.color.a = 0.25
-
-
-func clear_popups() -> void:
-	for l in _popups.get_children() + _toasts.get_children():
-		l.queue_free()
-	_next_toast = 0.0 # nothing left to wait behind
 
 
 # ------------------------------------------------------------------ screens
@@ -318,7 +256,7 @@ static func _welcome_model(name: String) -> Node3D:
 			var sphere := SphereMesh.new()
 			sphere.radius = look[0]
 			sphere.height = look[0] * 2.0
-			sphere.material = Section._glass(look[3], look[4], 0.2)
+			sphere.material = Section.orb_look(look[3])
 			orb.mesh = sphere
 			return orb
 		"swurm":
@@ -350,10 +288,10 @@ func _model_view(model: Node3D) -> Control:
 	view.msaa_3d = Viewport.MSAA_4X
 	box.add_child(view)
 	var env := WorldEnvironment.new()
-	env.environment = Main.environment()
+	env.environment = Night.environment(false)
 	env.environment.background_mode = Environment.BG_CLEAR_COLOR # see-through: the screen shows behind
 	view.add_child(env)
-	view.add_child(Main.sunlight())
+	view.add_child(Night.sunlight())
 	var bounds := _bounds(model)
 	model.position -= bounds.get_center()
 	var turntable := _Turntable.new()
@@ -412,7 +350,7 @@ class _Turntable extends Node3D:
 func show_game_over(reason: String, summary: String, ask_name: bool, rank: int) -> void:
 	_clear_screen()
 	_dim(0.6)
-	var y := _h() * 0.1
+	var y := _h() * 0.14
 	_label(_screen, reason, 52, RED, HORIZONTAL_ALIGNMENT_CENTER, y)
 	_label(_screen, summary, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y + 76)
 	y += 130
@@ -506,16 +444,6 @@ func _centre(control: Control, top: float, width: float, height: float) -> void:
 
 func _process(delta: float) -> void:
 	_flash.color.a = maxf(0.0, _flash.color.a - delta * 0.5)
-	var t := _real_time()
-	for l: Label in _popups.get_children():
-		var left: float = l.get_meta("until") - t
-		if left <= 0.0:
-			l.queue_free()
-		else:
-			l.modulate.a = clampf(left, 0.0, 1.0)
-	for l: Label in _toasts.get_children():
-		if not l.is_queued_for_deletion():
-			_slide(l, t)
 
 
 func _full_rect(parent: Node) -> Control:
@@ -526,16 +454,15 @@ func _full_rect(parent: Node) -> Control:
 	return c
 
 
-## A label across the screen, `top` pixels down (the pop-up list stacks its own).
+## A label across the screen, `top` pixels down.
 func _label(parent: Node, text: String, size: int, color: Color, align: HorizontalAlignment, top: float,
 		bold := true) -> Label:
 	var l := _text(text, size, color, bold)
 	l.horizontal_alignment = align
-	if parent != _popups:
-		l.set_anchors_preset(Control.PRESET_TOP_WIDE)
-		l.offset_left = 40
-		l.offset_right = -40
-		l.offset_top = top
+	l.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	l.offset_left = 40
+	l.offset_right = -40
+	l.offset_top = top
 	parent.add_child(l)
 	return l
 

@@ -105,6 +105,11 @@ func set_colors(albedo: Color, glow: Color) -> void:
 	_material.set_shader_parameter("emission", glow)
 
 
+## How hot it runs, 0..1 (see jelly.gdshader).
+func set_heat(heat: float) -> void:
+	_material.set_shader_parameter("heat", heat)
+
+
 ## Squish along `normal` (world space) for an impact of `speed`.
 func hit(normal: Vector3, speed: float) -> void:
 	if speed < 0.6:
