@@ -76,12 +76,16 @@ static func block_of(i: int) -> int:
 	return maxi(MIN_BLOCK, BASE_BLOCK - BLOCK_STEP * maxi(0, i))
 
 
+static var _near_edges: Array[float] = [-0.5] # near_edge_of's answers so far: it's asked all the time, and adding up
+                                             # every floor below each time took longer the higher you climbed
+
+
 ## World z where section `i` starts (its climb ramp's near edge): straight after the previous section's exit.
 static func near_edge_of(i: int) -> float:
-	var z := -0.5
-	for k in i:
-		z -= (MazeGen.rows_of(k) - 1) * tile_of(k)
-	return z
+	while _near_edges.size() <= i:
+		var k := _near_edges.size() - 1
+		_near_edges.append(_near_edges[k] - (MazeGen.rows_of(k) - 1) * tile_of(k))
+	return _near_edges[i]
 
 
 ## Section `i` of the run with this seed. It generates and builds itself once it's in the scene.
