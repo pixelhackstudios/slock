@@ -2,15 +2,19 @@ class_name NameBox
 extends LineEdit
 ## Where you put your name on the leaderboard. Type it, or spell it out with a controller, as on an arcade machine: up and
 ## down turn the letter you're on, left and right move along (right, off the end, starts a new one), B rubs it out, and A
-## or Start is done.
+## or Start is done. It takes run codes the same way (run_code.gd), and there you can back out: Esc, or B once it's empty.
 
 signal done
+signal left
 
 const LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.! "
 const LONGEST := 12
 const TALL := 46
 const AMBER := Color(1.0, 0.7, 0.28)
 
+var letters := LETTERS
+var longest := LONGEST
+var can_leave := false
 var _spelling := Pad.using        # with a controller, not typing
 var _given := ""                  # the name it started with
 var _at := 0                      # the letter a controller is on
@@ -49,8 +53,20 @@ func _ready() -> void:
 	edit.call_deferred()
 
 
+## For a run code, not a name.
+func take_code() -> void:
+	letters = RunCode.SIGNS
+	longest = RunCode.LENGTH
+	max_length = 0 # (one that's pasted may have spaces round it)
+	can_leave = true
+
+
 ## A controller's buttons, before anything else on the screen gets them.
 func _input(event: InputEvent) -> void:
+	if can_leave and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		left.emit()
+		return
 	if not (event is InputEventJoypadButton or event is InputEventJoypadMotion):
 		if _spelling and event is InputEventKey and event.pressed: # over to the keyboard: type over the name that was
 			_spelling = false                                      # there, or carry on the one being spelled
@@ -70,6 +86,8 @@ func _input(event: InputEvent) -> void:
 		_at = clampi(_at, 0, text.length() - 1)
 		text = text.erase(_at)
 		_at = maxi(0, _at - 1)
+	elif event.button_index == JOY_BUTTON_B and can_leave:
+		left.emit()
 
 
 func _process(delta: float) -> void:
@@ -81,7 +99,7 @@ func _process(delta: float) -> void:
 		elif text != "":
 			_at = maxi(0, _at + step.x)
 			if _at >= text.length():
-				if text.length() < LONGEST:
+				if text.length() < longest:
 					text += "A"
 				_at = text.length() - 1
 	if _spelling:
@@ -95,8 +113,8 @@ func _turn(by: int) -> void:
 	if text == "":
 		text = "A"
 		return
-	var now := LETTERS.find(text[_at].to_upper())
-	var next := LETTERS[posmod(now + by, LETTERS.length())] if now >= 0 else "A"
+	var now := letters.find(text[_at].to_upper())
+	var next := letters[posmod(now + by, letters.length())] if now >= 0 else "A"
 	text = text.substr(0, _at) + next + text.substr(_at + 1)
 
 
@@ -113,12 +131,12 @@ func _draw_wheel() -> void:
 	if text == "":
 		middle = size.x * 0.5
 	_wheel.draw_rect(Rect2(middle - wide * 0.5, size.y - 5, wide, 5), AMBER)
-	var now := LETTERS.find(letter.to_upper())
+	var now := letters.find(letter.to_upper())
 	for side in [-1, 1]:
 		var edge := 0.0 if side < 0 else size.y
 		var tip := Vector2(middle, edge + side * 14.0)
 		_wheel.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-8, -side * 9.0), tip + Vector2(8, -side * 9.0)]), AMBER)
-		var next := LETTERS[posmod(now + side, LETTERS.length())] if now >= 0 else "A"
+		var next := letters[posmod(now + side, letters.length())] if now >= 0 else "A"
 		var w := font.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 		_wheel.draw_string(font, Vector2(middle - w * 0.5, edge + (-22.0 if side < 0 else 42.0)), next, HORIZONTAL_ALIGNMENT_LEFT, -1, 26,
 			Color(1, 1, 1, 0.55))

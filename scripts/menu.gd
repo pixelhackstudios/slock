@@ -13,6 +13,7 @@ const CUBE := 24.0                # the cursor's size
 var choices: Array[String] = []
 var at := 0
 var _across := false
+var _fit := 1.0                   # side by side they shrink, if the window's too narrow for them
 var _ready_at := 0                # msec: until then it takes no answer
 var _font: Font = load("res://fonts/slock.ttf")
 var _steps := Pad.Steps.new()
@@ -73,6 +74,12 @@ func _choose() -> void:
 
 
 func _process(delta: float) -> void:
+	if _across:
+		_fit = 1.0
+		var all := APART * (choices.size() - 1) + CUBE * 5.0
+		for k in choices.size():
+			all += _wide(k)
+		_fit = minf(1.0, size.x / all)
 	var step := _steps.step(delta)
 	if step != Vector2i.ZERO:
 		_move(step.x + step.y)
@@ -89,25 +96,27 @@ func _place(i: int) -> Rect2:
 	var wide := _wide(i)
 	if not _across:
 		return Rect2((size.x - wide) * 0.5, ROW * i, wide, ROW)
-	var all := APART * (choices.size() - 1)
+	var all := APART * _fit * (choices.size() - 1)
 	for k in choices.size():
 		all += _wide(k)
 	var x := (size.x - all) * 0.5
 	for k in i:
-		x += _wide(k) + APART
+		x += _wide(k) + APART * _fit
 	return Rect2(x, 0, wide, ROW)
 
 
 func _wide(i: int) -> float:
-	return _font.get_string_size(choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL).x
+	return _font.get_string_size(choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL).x * _fit
 
 
 func _draw() -> void:
 	for i in choices.size():
 		var place := _place(i)
-		var base := Vector2(place.position.x, place.get_center().y + TALL * 0.35)
-		draw_string(_font, base + Vector2(2, 2), choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL, Color(0, 0, 0, 0.6))
-		draw_string(_font, base, choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL, Color.WHITE if i == at else Color(1, 1, 1, 0.5))
+		var base := Vector2(place.position.x, place.get_center().y + TALL * 0.35 * _fit)
+		draw_set_transform(base, 0.0, Vector2.ONE * _fit)
+		draw_string(_font, Vector2(2, 2), choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL, Color(0, 0, 0, 0.6))
+		draw_string(_font, Vector2.ZERO, choices[i], HORIZONTAL_ALIGNMENT_LEFT, -1, TALL, Color.WHITE if i == at else Color(1, 1, 1, 0.5))
+	draw_set_transform(Vector2.ZERO)
 	# Slock, drawn out the way it's going.
 	var pull := (_speed / 2600.0).clamp(Vector2(-0.5, -0.5), Vector2(0.5, 0.5)).abs()
 	var box := Vector2(CUBE * (1.0 + pull.x - pull.y * 0.5), CUBE * (1.0 + pull.y - pull.x * 0.5))

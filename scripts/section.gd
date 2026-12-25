@@ -59,6 +59,7 @@ var sliced := false               # build a little each frame (sections streamed
 var built := false                # finished building: safe to play on
 var given_layout: Array[String] = [] # its own map, instead of maze_gen's (see the top)
 var _seed := 0
+var _luck := RandomNumberGenerator.new() # the seed's too: the same run code gives everybody the same powerups
 var _slice_from := 0
 
 const SLICE_USEC := 3000          # building a sliced section takes at most this much of a frame
@@ -92,6 +93,7 @@ static func near_edge_of(i: int) -> float:
 func _init(section_index: int, seed: int) -> void:
 	index = section_index
 	_seed = seed
+	_luck.seed = seed * 7919 + section_index * 104729 + 1
 	tile = tile_of(index)
 	floor_y = index * RISE
 	_prev_floor = maxf(0.0, floor_y - RISE)
@@ -155,7 +157,7 @@ func _add_swurms() -> void:
 			for row in range(maze_start + 5, length - 2):
 				if is_crawlable(Vector2i(col, row)):
 					homes.append(Vector2i(col, row))
-	homes.shuffle()
+	MazeGen._shuffle(homes, _luck)
 	for k in count:
 		var swurm := Swurm.new(self, homes[k % homes.size()])
 		swurm.tiles_per_second = MazeGen.swurm_speed(index)
@@ -1243,6 +1245,10 @@ func pellets_left() -> int:
 	return _pellets_left
 
 
+func any_loose(now: float) -> bool:
+	return swurms.any(func(s: Swurm) -> bool: return s.loose(now))
+
+
 ## Eat or take whatever floats on the tile under `world`, if it's level with it.
 func try_eat_pellet(world: Vector3) -> Eaten:
 	var key := tile_under(world)
@@ -1317,7 +1323,7 @@ const POWERUP_MODELS := {         # each powerup's model (models/<name>.glb)
 func _add_powerup(key: Vector2i) -> void:
 	var kind: Eaten
 	while true:
-		kind = POWERUPS.pick_random()
+		kind = POWERUPS[_luck.randi_range(0, POWERUPS.size() - 1)]
 		if not _once.has(kind):
 			break
 	if kind in ONCE_A_SECTION:

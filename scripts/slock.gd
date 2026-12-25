@@ -6,6 +6,10 @@ extends RigidBody3D
 ## push it uphill and launch it in a hop. It's always one block across, shrinking smoothly when it passes into a
 ## section with smaller blocks. Its look and wobble are in jelly.gd.
 
+signal ramp_cue(cue: RampCue)     # something on a ramp worth hearing (see sounds.gd)
+
+enum RampCue { DOWN, UP, JUMP, LAND, RESET } # sliding down, boosted up, off the top, back on the floor, put elsewhere
+
 const HEIGHT_RATIO := 1.1         # a hair taller than the walls (which are one block tall)
 const SHRINK := 0.1               # hull undersize vs a tile: stops wedging, stays grid-true
 const SHRINK_SPEED := 3.0         # block sizes per second, shrinking through a gate
@@ -31,6 +35,8 @@ var boost := Vector3.ZERO         # set by the ramp booster each physics frame: 
 var boost_limit := 0.0            # ... until it's going this fast uphill
 var brake := 0.0                  # 0..1: how hard the brake is on (the right trigger, set by the tilt rig)
 var launching := false
+var _boosting := false            # as of the last physics step
+var _sliding := false             # likewise: being guided down a slope (not the flat at either end)
 var _guiding := false
 var _guide_dir := Vector3.ZERO
 var _guide_stop := Vector3.ZERO
@@ -62,6 +68,8 @@ func _init() -> void:
 	_jelly = Jelly.new(Vector3.ONE)
 	_jelly.body = self
 	add_child(_jelly)
+	if Christmas.on:
+		_jelly.wear_hat()
 	_lamp = OmniLight3D.new() # it lights the maze round it
 	_lamp.light_color = Color(1.0, 0.12, 0.08)
 	_lamp.position.y = 0.35
@@ -137,6 +145,9 @@ func launch(landing: Vector3, clear: float) -> void:
 	collision_layer = 0
 	collision_mask = 0
 	custom_integrator = true
+	_boosting = false
+	_sliding = false
+	ramp_cue.emit(RampCue.JUMP)
 
 
 ## A box with chamfered corners, so wall corners deflect it instead of snagging like a sharp box would.
@@ -158,7 +169,10 @@ static func _rounded_box(w: float, h: float, bevel: float) -> ConvexPolygonShape
 func reset_to(pos: Vector3) -> void:
 	if launching:
 		_end_launch()
+	_boosting = false
+	_sliding = false
 	_guiding = false
+	ramp_cue.emit(RampCue.RESET)
 	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis(), pos))
 	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
 	global_position = pos
@@ -199,6 +213,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if boosting and Vector3(v.x, 0, v.z).dot(boost.normalized()) < boost_limit:
 		v += boost * dt
 	boost = Vector3.ZERO
+	if boosting and not _boosting:
+		ramp_cue.emit(RampCue.UP)
+	_boosting = boosting
 
 	var below := _floor_below(space, p, height * 0.5 + 0.35 * size)
 	grounded = not below.is_empty()
@@ -215,6 +232,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	var normal: Vector3 = below.normal
 	on_flat = normal.y > 0.9999 and not boosting
+	var sliding := _guiding and not on_flat
+	if sliding and not _sliding:
+		ramp_cue.emit(RampCue.DOWN)
+	_sliding = sliding
 
 	# Tile alignment: in a corridor (walls on both sides of the tile it's on), its centre is held on the tile's centre
 	# line across the corridor. Pushed mostly towards an open side, it lines up with the tile across that way, so it
@@ -293,7 +314,13 @@ func _fly(state: PhysicsDirectBodyState3D) -> void:
 	state.transform.origin = p
 	if _launch_t >= 1.0:
 		state.linear_velocity = Vector3.ZERO
-		_end_launch.call_deferred()
+		_touch_down.call_deferred()
+
+
+func _touch_down() -> void:
+	if launching and _launch_t >= 1.0: # not put somewhere else meanwhile
+		_end_launch()
+		ramp_cue.emit(RampCue.LAND)
 
 
 func _end_launch() -> void:

@@ -6,7 +6,11 @@ extends CanvasLayer
 ## keeps running while the game is paused.
 
 signal name_submitted(name: String)
-signal chosen(what: String)        # from a menu: RESUME, RESTART, PLAY AGAIN, STAY, QUIT, or one of the tutorial's
+signal code_entered(text: String)  # a run code, as it was typed, or "" for never mind
+signal chosen(what: String)        # from a menu: one of PAUSED or OVER, STAY, or one of the tutorial's
+
+const PAUSED: Array[String] = ["RESUME", "RESTART", "QUIT"]
+const OVER: Array[String] = ["NEW MAZE", "SAME MAZE", "ENTER CODE", "SAVE PICTURE", "QUIT"]
 
 const RED := Color(1.0, 0.25, 0.33)
 const CYAN := Color(0.35, 0.75, 1.0)
@@ -16,6 +20,7 @@ const BOARD_WIDTH := 460.0
 const ITEM_WIDTH := 330.0         # the welcome screen: one model and its words ...
 const MODEL_PX := 76.0            # ... the model's little window ...
 const ITEM_GAP := 18.0            # ... and the space between items
+const OVER_TALL := 620.0          # the game-over screen's height
 const PATIENCE := 0.7             # seconds the game-over screen ignores A: you may have been firing slugs
 
 var _font: Font                    # Slock's own typeface: headings and numbers
@@ -32,6 +37,7 @@ var _power: Label
 var _flash: ColorRect
 var _screen: Control               # the pause, title or game-over screen, rebuilt each time it's shown
 var _name_box: NameBox
+var _note: Label                   # under the game-over screen's choices
 var _hint: Label                   # what the buttons do on this screen ...
 var _hints: Array[String] = []     # ... with the mouse and keys, and with a controller
 var _help: Label                   # the controls line along the bottom, for the mouse or the controller
@@ -121,16 +127,18 @@ func hide_screen() -> void:
 	_status.visible = true
 
 
-## Paused; `why` is a line under it, if it wasn't the player's idea. The tutorial has choices of its own.
-func show_pause(why := "", choices: Array[String] = ["RESUME", "RESTART", "QUIT"]) -> void:
+## Paused; `why` is a line under it, if it wasn't the player's idea. The tutorial has choices of its own, and no code.
+func show_pause(why := "", choices := PAUSED, code := "") -> void:
 	_clear_screen()
 	_dim(0.6)
 	var tall := 136 + Menu.ROW * choices.size() + 26 + 40
-	var y := minf(_h() * 0.28, _h() - tall)
+	var y := minf(_h() * 0.28, _h() - tall - (40 if code != "" else 0))
 	_label(_screen, "PAUSED", 72, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y)
 	_label(_screen, why, 18, PELLET_CREAM, HORIZONTAL_ALIGNMENT_CENTER, y + 92)
 	_menu(choices, y + 136)
 	_how(y + tall - 40, "Esc: resume    R: restart    Q: quit", "A: choose    B: resume")
+	if code != "":
+		_label(_screen, "RUN CODE   " + code, 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y + tall - 4)
 
 
 ## Over the title screen: leaving?
@@ -350,36 +358,82 @@ class _Turntable extends Node3D:
 		rotation.y += delta * 1.1
 
 
-## The end of a run: why, the run's numbers, then either the name box (a new high score) or the board.
-func show_game_over(reason: String, summary: String, ask_name: bool, rank: int) -> void:
+## Somebody's run code, to race the same maze. `wrong` is what was put in before, if it wasn't one.
+func show_code(wrong := "") -> void:
+	_clear_screen()
+	_status.visible = false
+	_dim(0.78)
+	var y := _h() * 0.24
+	_label(_screen, "RACE THE SAME MAZE", 52, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y)
+	_label(_screen, "That isn't a run code: check it and try again" if wrong != "" else "Enter the code from somebody's run",
+		18, RED if wrong != "" else CYAN, HORIZONTAL_ALIGNMENT_CENTER, y + 80)
+	_name_box = NameBox.new(wrong, PATIENCE if wrong != "" else 0.0)
+	_name_box.take_code()
+	_name_box.done.connect(func(): code_entered.emit(_name_box.text))
+	_name_box.left.connect(func(): code_entered.emit(""))
+	_centre(_name_box, y + 160, 380, 68)
+	var x := 0
+	for button in [["Race", func(): code_entered.emit(_name_box.text)], ["Back", func(): code_entered.emit("")]]:
+		var b := _button(button[0], y + 296, 140)
+		b.focus_mode = Control.FOCUS_NONE
+		b.offset_left += x * 160 - 80
+		b.offset_right += x * 160 - 80
+		b.pressed.connect(button[1])
+		x += 1
+	_how(y + 366, "Type or paste it, then Enter    Esc: back",
+		"Up and down: letter    Left and right: move    B: delete, or back    A: race")
+
+
+## The end of a run that's a new high score: why it ended, its numbers, and the name box.
+func show_name(reason: String, summary: String) -> void:
 	_clear_screen()
 	_dim(0.6)
 	var y := _h() * 0.14
 	_label(_screen, reason, 52, RED, HORIZONTAL_ALIGNMENT_CENTER, y)
 	_label(_screen, summary, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y + 76)
 	y += 130
-	if ask_name:
-		_label(_screen, "NEW HIGH SCORE — enter your name", 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y)
-		_name_box = NameBox.new(Leaderboard.last_name(), PATIENCE)
-		_name_box.done.connect(_submit_name)
-		_centre(_name_box, y + 80, 480, 68)
-		var submit := _button("Done", y + 216, 140)
-		submit.focus_mode = Control.FOCUS_NONE
-		submit.pressed.connect(_submit_name)
-		_how(y + 280, "Type your name, then Enter", "Up and down: letter    Left and right: move    B: delete    A: done")
-		return
-	if rank > 0:
-		_label(_screen, "You placed #%d!" % rank, 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y)
-	_board(y + 40, rank)
-	y += 40 + 36 + Leaderboard.MAX * 28 + 24
-	_menu(["PLAY AGAIN", "QUIT"], y, true, PATIENCE)
+	_label(_screen, "NEW HIGH SCORE — enter your name", 18, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y)
+	_name_box = NameBox.new(Leaderboard.last_name(), PATIENCE)
+	_name_box.done.connect(_submit_name)
+	_centre(_name_box, y + 80, 480, 68)
+	var submit := _button("Done", y + 216, 140)
+	submit.focus_mode = Control.FOCUS_NONE
+	submit.pressed.connect(_submit_name)
+	_how(y + 280, "Type your name, then Enter", "Up and down: letter    Left and right: move    B: delete    A: done")
+
+
+## The end of a run, once any name's in: why it ended, its numbers, the code for its maze, the board with row `rank` lit,
+## and what next. `again`: it was a maze you'd asked for, so having another go at it comes first.
+func show_game_over(reason: String, summary: String, code: String, rank: int, again: bool) -> void:
+	_clear_screen()
+	_dim(0.6)
+	var y := clampf(_h() - OVER_TALL, 8.0, _h() * 0.12)
+	_label(_screen, reason, 52, RED, HORIZONTAL_ALIGNMENT_CENTER, y)
+	_label(_screen, summary, 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, y + 76)
+	_label(_screen, "RUN CODE   " + code, 30, CYAN, HORIZONTAL_ALIGNMENT_CENTER, y + 112)
+	_label(_screen, "You placed #%d!" % rank if rank > 0 else "Anyone who enters it gets the same maze", 18,
+		RED if rank > 0 else Color(1, 1, 1, 0.75), HORIZONTAL_ALIGNMENT_CENTER, y + 154, false)
+	_board(y + 192, rank)
+	y += 192 + 36 + Leaderboard.MAX * 28 + 14
+	var choices := OVER.duplicate()
+	if again:
+		choices.erase("SAME MAZE")
+		choices.push_front("SAME MAZE")
+	_menu(choices, y, true, PATIENCE)
+	_note = _label(_screen, "", 18, PELLET_CREAM, HORIZONTAL_ALIGNMENT_CENTER, y + 60, false)
+
+
+## A line under the game-over screen's choices.
+func show_note(what: String) -> void:
+	if is_instance_valid(_note):
+		_note.text = what
 
 
 ## Things to choose from, `top` pixels down: what's chosen goes out as `chosen`.
 func _menu(choices: Array[String], top: float, across := false, patience := 0.0) -> void:
 	var menu := Menu.new(choices, across, patience)
 	menu.chosen.connect(func(what: String): chosen.emit(what))
-	_centre(menu, top, 640, menu.custom_minimum_size.y)
+	_centre(menu, top, get_viewport().get_visible_rect().size.x - 40.0 if across else 640.0, menu.custom_minimum_size.y)
 
 
 ## A line saying what the buttons do: the mouse and keys' or the controller's, whichever was touched last.

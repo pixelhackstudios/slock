@@ -86,6 +86,11 @@ func release_at(time: float) -> void:
 	_release_at = time
 
 
+## Out of the pen, and not eaten.
+func loose(now: float) -> bool:
+	return not eaten and now >= _release_at
+
+
 ## Eaten while a power pellet is active: vanish, then crawl back out from home after `delay` seconds.
 func get_eaten(now: float, delay: float) -> void:
 	eaten = true

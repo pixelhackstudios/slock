@@ -3,6 +3,8 @@ extends Node3D
 ## The game's look: night. A dim warm key light, a cold one from behind, and a dark city of concrete megablocks
 ## (megablocks.gdshader) going by under and beside the course, so what lights the maze is what's in it: the pipes, the
 ## pellets, Slock. Bright things bloom. Add one to a scene and call follow() with where Slock is, so the city keeps up.
+## The city breathes: long slow swells go through it, the blocks rising and sinking in their turn, for something calm
+## under all the rush. It's only for show; the course never moves.
 
 const PERIOD := 150.0             # the city repeats along the course this often (world units) ...
 const BLOCKS := 190               # ... with this many megablocks in each repeat
@@ -10,6 +12,7 @@ const GRID := 3.0                 # they stand on this grid
 const COURSE := 27.0              # nothing but low blocks this close to x = 0: the course (and its side rooms) is there
 const SIDE := 70.0                # how far out the city goes to each side
 const UNDER := -20.0              # the low blocks' tops, from the course's floor
+const SWING := Vector2(4.0, 9.0)  # how far a block goes from its lowest to its highest: the least and the most
 const CLIMB := 1.0 / 24.0         # how steeply the course climbs, roughly: a floor (Section.RISE) every section
 
 var _city: Array[MultiMeshInstance3D] = [] # the repeat Slock is in, and the ones before and after
@@ -38,6 +41,9 @@ func _ready() -> void:
 		repeat.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(repeat)
 		_city.append(repeat)
+	if Christmas.on:
+		(blocks.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("snow", 1.0)
+		add_child(Christmas.new())
 	follow(Vector3.ZERO)
 
 
@@ -56,6 +62,8 @@ func follow(p: Vector3) -> void:
 func _megablocks() -> MultiMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
+	var swing := RandomNumberGenerator.new() # its own, so the city's the same one as ever
+	swing.seed = 24
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -69,10 +77,12 @@ func _megablocks() -> MultiMesh:
 		var x := snappedf(rng.randf_range(-SIDE, SIDE), GRID)
 		var z := -snappedf(rng.randf_range(0.0, PERIOD), GRID)
 		var top := UNDER - rng.randf_range(0.0, 8.0)
+		var above := 0.8 # how much of its swing is above where it stands: there's room under the course ...
 		if absf(x) - size.x * 0.5 > COURSE:
 			top = rng.randf_range(-15.0, 0.0) if absf(x) < 45.0 else rng.randf_range(-9.0, 14.0)
+			above = 0.0 if absf(x) < 45.0 else 0.5 # ... but next to it they mustn't come up in front of it
 		mm.set_instance_transform(k, Transform3D(Basis.from_scale(size), Vector3(x, top - size.y * 0.5, z)))
-		mm.set_instance_custom_data(k, Color(rng.randf(), 0, 0))
+		mm.set_instance_custom_data(k, Color(rng.randf(), above, swing.randf_range(SWING.x, SWING.y)))
 	return mm
 
 

@@ -195,6 +195,7 @@ func _ready() -> void:
 	sounds = _game(Sounds.new())
 	sounds.start_music()
 	slock = _game(Slock.new())
+	slock.ramp_cue.connect(sounds.ramp)
 	rig = TiltRig.new()
 	rig.target = slock
 	_game(rig)
@@ -313,17 +314,17 @@ func _physics_process(delta: float) -> void:
 			rush.ate(p, true)
 			_time += Main.GOLD_TIME
 		Section.Eaten.CLOCK:
-			sounds.pellet()
+			sounds.clock()
 			rush.took(p, Color(0.4, 0.9, 1.0))
 			_time += Main.CLOCK_TIME
 			shout.say("+%d SECONDS" % Main.CLOCK_TIME, Color(0.1, 0.65, 1.0))
 		Section.Eaten.KEY:
-			sounds.pellet()
+			sounds.key()
 			rush.took(p, Color(1.0, 0.4, 1.0))
 			shout.say("KEY!", Color(1.0, 0.2, 0.9), "GATE OPEN", 1.3)
 			_open_gate(here)
 		Section.Eaten.POWER:
-			sounds.big_pop()
+			sounds.power()
 			rush.power(p)
 			_time += Main.POWER_TIME
 			_power_until = _now + Main.POWER_DURATION
@@ -334,6 +335,7 @@ func _physics_process(delta: float) -> void:
 		if not swurm.eaten and swurm.touches(p, slock.height):
 			if _now < _power_until:
 				_kill(swurm, "CHOMP", "DELICIOUS!")
+				sounds.chomp(_chain > 1 and not here.any_loose(_now))
 			else:
 				_stung(swurm, p)
 
@@ -349,6 +351,7 @@ func _all_eaten(here: Section) -> void:
 
 func _open_gate(here: Section) -> void:
 	here.open_gate()
+	sounds.gate_open()
 	rush.gate_opened(here.tile_centre(here.exit_tile()))
 	_step = LESSONS[lesson].say.size() - 2
 
@@ -374,7 +377,7 @@ func _stung(swurm: Swurm, p: Vector3) -> void:
 	if _now < _hit_until.get(swurm, 0.0):
 		return
 	_hit_until[swurm] = _now + Main.HIT_COOLDOWN
-	sounds.ouch()
+	sounds.swurm_hit()
 	var stolen := _time / 3.0
 	_time -= stolen
 	swurm.stolen_time += stolen
@@ -398,8 +401,12 @@ func _kill(swurm: Swurm, word: String, cheer: String) -> void:
 func _on_slug_hit(what: Slug.Hit, swurm: Swurm) -> void:
 	if what == Slug.Hit.WALL:
 		_step = 1
+		sounds.wall_break()
 	elif what == Slug.Hit.SWURM:
+		sounds.swurm_shot()
 		_kill(swurm, "ZAPPED", "BULLSEYE!")
+	elif what == Slug.Hit.MISS:
+		sounds.slug_miss()
 
 
 func _swurms_left() -> int:
@@ -516,11 +523,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_leave(true)
 	elif gun.aiming and a:
 		gun.fire(sections[at])
+		sounds.slug_fire()
 		_slugs -= 1
 	elif gun.aiming and b:
 		gun.stop()
 	elif a and _slugs > 0:
 		gun.aim(sections[at])
+		sounds.slug_aim()
+	elif a and LESSONS[lesson].has("slugs"): # the last one's still in the air: the refill comes when it lands
+		sounds.no_slugs()
 
 
 func _process(delta: float) -> void:

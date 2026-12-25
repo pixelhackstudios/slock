@@ -32,6 +32,7 @@ var _outline: ShaderMaterial
 var _core: MeshInstance3D
 var _shell: MeshInstance3D
 var _steel: Node3D               # Slock of Steel's model, made the first time it's needed
+var _hat: Christmas.Hat          # at Christmas, if it's put on
 var _last_pos := Vector3.ZERO
 var _last_vel := Vector3.ZERO
 var _sway := Vector2.ZERO
@@ -99,6 +100,13 @@ func set_steel(on: bool) -> void:
 		_core.visible = not on
 
 
+## Put the Santa hat on.
+func wear_hat() -> void:
+	_hat = Christmas.Hat.new()
+	_hat.position.y = 0.5
+	add_child(_hat)
+
+
 ## The colour (alpha: how see-through) and glow.
 func set_colors(albedo: Color, glow: Color) -> void:
 	_material.set_shader_parameter("albedo", albedo)
@@ -163,3 +171,9 @@ func _step(v: Vector3, dt: float) -> void:
 			m.set_shader_parameter("squish_axis", _squish_axis)
 	if _core != null:
 		_core.position = Vector3(_sway.x, 0, _sway.y) * 0.3 # the core rides along, about a third as much
+	if _hat != null: # it stays over the middle, up and down with the top, however the jelly sways
+		var firm := _steel != null and _steel.visible
+		var upright := _squish_axis.y * _squish_axis.y
+		_hat.position.y = 0.5 * (1.0 + (0.0 if firm else _squish * (0.5 - 1.5 * upright)))
+		var going := global_basis.inverse() * v
+		_hat.blow(Vector2(going.x, going.z), dt)

@@ -26,6 +26,7 @@ const FIRST_DROP := 0.3           # seconds until the first letter drops ...
 const DROP_GAP := 0.12            # ... between letters ...
 const DROP := 0.24                # ... and how long one takes
 const JUMP_IN := 0.26             # Slock's jump into the O
+const HAT_ON := 0.42              # at Christmas a Santa hat drops onto the O, this long after Slock's in it
 const WORDS_AT := 1.35            # when the words and the controller come up
 
 const DIVE := 1.3                 # seconds
@@ -54,6 +55,8 @@ var _letters: Array[Node3D] = []
 var _down := 0                    # letters that have landed
 var _jelly: Jelly
 var _in := false                  # Slock is in the O
+var _hat: Christmas.Hat           # on the O, at Christmas
+var _in_at := 0.0                 # when Slock got in, by the clock
 var _foot := Vector3.ZERO         # the foot of the logo, under its middle
 var _air: Environment
 var _lean := Vector2.ZERO
@@ -168,6 +171,7 @@ func _process(delta: float) -> void:
 	_shaking = maxf(0.0, _shaking - 2.4 * delta)
 	_read_controls(delta)
 	_build()
+	_drop_hat(delta)
 	_crawl()
 	var up := 1.0 if clock > WORDS_AT and _diving < 0.0 else 0.0
 	shown = move_toward(shown, up, delta * (2.6 if up > shown else 7.0))
@@ -196,6 +200,12 @@ func _make_logo() -> void:
 		letter.material_override = concrete
 		letter.position.y = 50.0
 		_letters.append(letter)
+	if Christmas.on:
+		_hat = Christmas.Hat.new()
+		_hat.scale = Vector3.ONE * 1.05
+		_hat.rotation.z = -0.2
+		_hat.visible = false
+		logo.add_child(_hat)
 	_jelly = Jelly.new(Vector3.ONE * JELLY * LOGO)
 	_jelly.visible = false
 	add_child(_jelly)
@@ -236,11 +246,22 @@ func _build() -> void:
 		_jelly.global_position = _o() + Vector3(0, 2.4 * sin(jump * PI) * (1.0 - jump), 12.0 * (1.0 - jump))
 		return
 	_in = true
+	_in_at = clock
 	_jelly.global_position = _o() + Vector3(0, 0, 0.16)
 	_jelly.hit(Vector3.BACK, 16.0)
 	_shaking = 0.9
 	sparks.burst(_o() + Vector3(0, 0, 0.5), RED, 70, 13.0, 1.4, Vector3(0, 0.2, 1.0))
 	sparks.flash(_o() + Vector3(0, 0.5, 2.0), Color(1.0, 0.25, 0.15), 9.0, 11.0, 0.5)
+
+
+## The hat comes down on the O, and settles.
+func _drop_hat(delta: float) -> void:
+	if _hat == null or not _in:
+		return
+	var t := (clock - _in_at) / HAT_ON
+	_hat.visible = t > 0.35
+	_hat.position = Vector3(O_AT.x + 0.1, 0.97 + 3.0 * maxf(0.0, 1.0 - t * t), 0)
+	_hat.hang(Vector2.ZERO if t < 1.0 else Vector2(0.72 + 0.05 * sin(clock * 1.3), 0.1 * sin(clock * 0.9)), delta)
 
 
 ## A swurm goes by in front now and then.
@@ -325,6 +346,10 @@ func _fly() -> void:
 		_jelly.scale = (Vector3.ONE * JELLY * LOGO).lerp(Vector3.ONE * slock.size, leap)
 		_jelly.rotation = Vector3(-leap * TAU, 0, 0)
 		if leap > 0.0:
+			if _hat != null: # it goes with him
+				_hat.queue_free()
+				_hat = null
+				_jelly.wear_hat()
 			sparks.spark(_jelly.global_position, Vector3(randf_range(-2, 2), randf_range(0, 2), 4), RED, 0.4, 0.03)
 	if leap >= 1.0 and not slock.visible:
 		_jelly.visible = false
@@ -509,14 +534,26 @@ class Words extends Control:
 			Color(1, 1, 1, 0.8 * up))
 		var x := _size.x - 28
 		for item in [["Quit", "Q", "B", Hud.RED], ["How to play", "H", "Y", AMBER], ["Tutorial", "T", "X", Hud.CYAN]]: # from the right
-			_say(_plain, item[0], Vector2(x, 869), 17, Color(1, 1, 1, 0.8 * up), 1.0)
-			x -= _wide(_plain, item[0], 17) + 22
-			_key(item[1], Vector2(x, 863), 15, 0.0, up)
+			x = _choice(item[0], item[1], item[2], item[3], Vector2(x, 869), up) - 14
+		_say(_bold, "GOT A RUN CODE?", Vector2(_size.x - 28, 40), 16, Color(Hud.CYAN, up), 1.0)
+		_choice("Race the same maze", "C", "LB", Hud.CYAN, Vector2(_size.x - 28, 72), up)
+
+	## Something else you can do from here, its right end at `at`: what, and the key and the controller's button for it.
+	## Returns where its left end is.
+	func _choice(what: String, key: String, button: String, color: Color, at: Vector2, up: float) -> float:
+		var x := at.x
+		_say(_plain, what, at, 17, Color(1, 1, 1, 0.8 * up), 1.0)
+		x -= _wide(_plain, what, 17) + 22
+		_key(key, Vector2(x, at.y - 6), 15, 0.0, up)
+		x -= 26
+		if intro.connected and button.length() > 1: # a bumper
+			x -= 8
+			_key(button, Vector2(x, at.y - 6), 15, 0.0, up)
 			x -= 26
-			if intro.connected:
-				_button(item[2], Vector2(x, 863), 13, item[3], up)
-				x -= 26
-			x -= 14
+		elif intro.connected:
+			_button(button, Vector2(x, at.y - 6), 13, color, up)
+			x -= 26
+		return x
 
 	## Press A to play.
 	func _prompt(at: Vector2, up: float) -> void:

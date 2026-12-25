@@ -32,6 +32,14 @@ Eat every blue pellet in a section (or find its key) to open its gate, go throug
 You have three lives: falling off costs one.
 Make the top ten and your name goes on the leaderboard (it's kept on your computer).
 
+### Race a friend
+
+Every run has a six-character **run code**, shown when it ends. Anyone who enters it gets the same maze, floor after floor, with the same powerups in the same order. The Swurms still go where they like.
+
+- **Save picture**, at the end of a run, puts your score and the run code in a picture to post, in your Pictures folder under `Slock`.
+- To race somebody else's, press **C** (**LB** on a gamepad) on the title screen and enter their code.
+- A new version of the game can change the mazes, so race on the same version.
+
 ### Controls
 
 | | |
@@ -44,8 +52,9 @@ Make the top ten and your name goes on the leaderboard (it's kept on your comput
 | **Enter** or click (**A** on a gamepad) | Start, from the title screen (the first time, with the tutorial) |
 | **T** (**X** on a gamepad) | Tutorial (from the title screen) |
 | **H** (**Y** on a gamepad) | How to play (from the title screen) |
+| **C** (**LB** on a gamepad) | Enter a run code (from the title screen) |
 | **Esc** (**Start** on a gamepad) | Pause, and in the tutorial, skip ahead |
-| **R** (from the pause menu on a gamepad) | Restart |
+| **R** (from the pause menu on a gamepad) | Restart, in a new maze (or the same one, if you entered its code) |
 | **Q** (**B** on the title screen, or the pause menu, on a gamepad) | Quit (from the title or pause screen) |
 
 ### Moving

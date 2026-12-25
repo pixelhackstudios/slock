@@ -6,7 +6,7 @@ the logo.
     python3 art-work/models.py [options]          (with Blender's Python module: pip install bpy)
 
 Options:
-    --only PART[,PART...]           build just those parts: kit, textures, pickups, intro, logo, or one texture set by name
+    --only PART[,PART...]           build just those parts: kit, textures, pickups, intro, logo, hat, or one texture set by name
                                     (default: everything)
     --quick                         low sample counts, for a fast look
     --preview DIR                   also render a preview of each model into DIR
@@ -28,6 +28,7 @@ It writes:
     models/logo.glb                 the SLOCK wordmark's letters, for the intro screen: letter_S, letter_L... each
                                     standing on its own origin
     models/controller.glb           the controller on the intro screen, its moving parts separate, each about its pivot
+    models/santa_hat.glb            what Slock wears at Christmas, standing on its origin (see christmas.gd)
     textures/logo.png               the SLOCK wordmark, 2560x640 on a transparent background
 
 Units: one block (tile) is 1.0. Blender is Z-up; the glTF files come out Y-up, which is what Godot uses. Shapes are
@@ -1591,6 +1592,56 @@ def build_logo():
     print("logo", sc.render.filepath)
 
 
+# ------------------------------------------------------------------------------------------------- the Santa hat
+
+HAT_BRIM = 0.30                  # the fur band's radius (Slock is 1 across)
+HAT_TALL = 0.95                  # the cloth, from its band to its bobble
+
+
+def fluff(ob, amount, size, seed):
+    """Push a mesh's vertices in and out along their normals in lumps about `size` across, for fur."""
+    from mathutils import noise
+    me = ob.data
+    lumps = [noise.noise(v.co / size + Vector((seed, 0, 0))) + 0.5 * noise.noise(v.co / size * 2.3 + Vector((0, seed, 0)))
+             for v in me.vertices]
+    pushes = [v.normal * amount * n for v, n in zip(me.vertices, lumps)]
+    for v, push in zip(me.vertices, pushes):
+        v.co += push
+
+
+def build_hat():
+    """A felt cone standing straight up, a fur band and a bobble, all in the hat's own space: santa_hat.gdshader folds it
+    over, whichever way the wind blows."""
+    reset()
+    felt = material("felt", srgb(0.78, 0.04, 0.08), rough=0.9)
+    fur = material("fur", srgb(0.95, 0.96, 1.0), rough=1.0)
+    verts, faces, rings, around = [], [], 32, 36
+    for i in range(rings + 1):
+        t = i / rings
+        radius = (HAT_BRIM - 0.01) * (1 - t) ** 0.82 + 0.03
+        radius *= 1 + 0.05 * math.sin(t * 19.0) * math.sin(math.pi * t)  # creases, where it folds over
+        for k in range(around):
+            angle = 2 * math.pi * k / around
+            verts.append(Vector((radius * math.cos(angle), radius * math.sin(angle), 0.04 + t * HAT_TALL)))
+    for i in range(rings):
+        for k in range(around):
+            k1 = (k + 1) % around
+            faces.append((i * around + k, i * around + k1, (i + 1) * around + k1, (i + 1) * around + k))
+    cloth = mesh_object("hat_felt", verts, faces, material=felt, smooth=True)
+    band = torus("hat_band", HAT_BRIM, 0.075, material=fur, location=(0, 0, 0.055), segments=72, sides=18)
+    bobble = uv_sphere("hat_bobble", 0.1, material=fur, location=(0, 0, 0.04 + HAT_TALL + 0.03), segments=36, rings=20)
+    fluff(band, 0.035, 0.05, 3.0)
+    fluff(bobble, 0.03, 0.045, 7.0)
+    bpy.context.view_layer.update()
+    for ob in (band, bobble):
+        ob.data.transform(ob.matrix_world)
+        ob.matrix_world.identity()
+    objects = [cloth, band, bobble]
+    export_glb(os.path.join(MODELS, "santa_hat.glb"), objects, tangents=False)
+    if PREVIEW:
+        preview("santa_hat", objects)
+
+
 def main():
     def wanted(*parts):
         return ONLY is None or any(p in ONLY for p in parts)
@@ -1606,6 +1657,8 @@ def main():
         build_controller()
     if wanted("logo"):
         build_logo()
+    if wanted("hat"):
+        build_hat()
 
 
 main()

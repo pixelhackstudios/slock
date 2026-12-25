@@ -20,7 +20,7 @@ extends Node3D
 ## back into the maze when it's done. The welcome screen (how to play) is on Y or H. A good score goes on the local
 ## leaderboard (leaderboard.gd).
 
-enum State { TITLE, WELCOME, LEAVING, DIVING, PLAYING, PAUSED, OVER }
+enum State { TITLE, WELCOME, LEAVING, CODE, DIVING, PLAYING, PAUSED, OVER }
 
 const LESSONS_SEEN := "user://welcome_seen" # there once you've been through the tutorial, or skipped it (or, before
                                   # there was one, read how to play)
@@ -71,7 +71,8 @@ const BOOST_SPEED := 15.0         # ... up to this speed, then launches Slock of
 static var straight_in := false   # just out of the tutorial: into the maze without stopping at the title
 
 var sections := {}                # index -> Section
-var seed := 0                     # this run's layouts
+var seed := 0                     # this run's layouts (its run code says which, see run_code.gd)
+var _asked_for := false           # it's a maze that was asked for, by its code or to have another go: restart in it
 var slock: Slock
 var rig: TiltRig
 var sounds: Sounds
@@ -106,6 +107,9 @@ var _run_started := 0             # msec, so the click that starts a run doesn't
 var _learning := false            # diving into the tutorial, not the maze
 var _end_reason := ""             # the game-over screen, kept to redraw it after the name is entered
 var _end_summary := ""
+var _rank := 0                    # its place on the leaderboard, or 0
+var _shot: Image                  # the last thing seen in it, for the score picture
+var _code_from := State.TITLE     # where the code was asked for
 
 
 ## How nasty section `i` is (see also MazeGen): everything ramps up and then plateaus.
@@ -123,6 +127,7 @@ func _ready() -> void:
 	add_child(night)
 	sounds = _game(Sounds.new())
 	slock = _game(Slock.new())
+	slock.ramp_cue.connect(sounds.ramp)
 	rig = TiltRig.new()
 	rig.target = slock
 	_game(rig)
@@ -141,6 +146,7 @@ func _ready() -> void:
 	add_child(hud)
 	hud.name_submitted.connect(_on_name_submitted)
 	hud.chosen.connect(_on_chosen)
+	hud.code_entered.connect(_on_code_entered)
 	var pad := Pad.new()
 	pad.lost.connect(_on_pad_lost)
 	add_child(pad)
@@ -161,6 +167,7 @@ func _ready() -> void:
 	intro = Intro.new(slock, rig, rush.sparks)
 	intro.landed.connect(_landed)
 	add_child(intro)
+	sounds.start_music() # it starts softly: you first hear it as Slock lands in the logo
 	Curtain.open()
 	if straight_in:
 		straight_in = false
@@ -177,12 +184,14 @@ func _game(node: Node) -> Node:
 	return node
 
 
-## A fresh course: straight into play, or (`play` false) sitting behind the title screen.
-func _start_run(play := true) -> void:
+## A fresh course: straight into play, or (`play` false) sitting behind the title screen. `maze` is the seed of a maze
+## that's been asked for; otherwise it's a new one.
+func _start_run(play := true, maze := 0) -> void:
 	for s in sections.values():
 		s.queue_free()
 	sections.clear()
-	seed = randi_range(1, 1 << 28)
+	_asked_for = maze > 0
+	seed = maze if _asked_for else randi_range(1, RunCode.SEEDS - 1)
 	_released.clear()
 	_sealed_up_to = -1
 	current = 0
@@ -225,6 +234,38 @@ func _start_run(play := true) -> void:
 		hud.show_title()
 
 
+## Restart: in the same maze if it was asked for, else a new one.
+func _again() -> void:
+	_start_run(true, seed if _asked_for else 0)
+
+
+## Somebody's run code, please: over the title screen, or after a run.
+func _ask_code() -> void:
+	_code_from = state
+	state = State.CODE
+	if intro != null:
+		intro.cover(true)
+	hud.show_code()
+
+
+## A run code, or nothing (never mind).
+func _on_code_entered(text: String) -> void:
+	var maze := RunCode.seed_of(text)
+	if text == "":
+		if _code_from == State.OVER:
+			state = State.OVER
+			_show_over()
+		else:
+			_back_to_title()
+	elif maze == 0:
+		hud.show_code(text)
+	elif _code_from == State.OVER:
+		_start_run(true, maze)
+	else:
+		_start_run(false, maze)
+		_dive()
+
+
 ## How to play, over the title screen.
 func _show_welcome() -> void:
 	state = State.WELCOME
@@ -249,9 +290,8 @@ func _dive(to_learn := false) -> void:
 	intro.dive()
 	sounds.big_pop()
 	if to_learn:
+		sounds.stop_music(Intro.DIVE)
 		Curtain.close(get_tree(), "res://tutorial.tscn", Intro.DIVE - Curtain.CLOSE)
-	else:
-		sounds.start_music()
 
 
 func _landed() -> void:
@@ -267,7 +307,6 @@ func _landed() -> void:
 func _begin() -> void:
 	state = State.PLAYING
 	_dial.visible = true
-	sounds.start_music()
 	rig.input_enabled = true
 	rig.reset_mouse()
 	_run_started = Time.get_ticks_msec()
@@ -283,12 +322,35 @@ func _end_run(reason: String) -> void:
 	_end_reason = reason
 	_end_summary = "score %s   ·   floor %d   ·   %d pellets   ·   %d swurms eaten   ·   %ds" % [
 		Hud._thousands(score()), height, _pellets_eaten, _swurms_eaten, roundi(_run_seconds)]
-	hud.show_game_over(_end_reason, _end_summary, Leaderboard.qualifies(score()), 0)
+	# A picture of it as it ends, without the numbers: they're off for a frame.
+	hud.visible = false
+	_dial.visible = false
+	for i in 2:
+		await get_tree().process_frame
+	_shot = get_viewport().get_texture().get_image()
+	hud.visible = true
+	_rank = 0
+	if state == State.OVER: # (unless you were very quick to restart)
+		_dial.visible = true
+		if Leaderboard.qualifies(score()):
+			hud.show_name(_end_reason, _end_summary)
+		else:
+			_show_over()
+
+
+func _show_over() -> void:
+	hud.show_game_over(_end_reason, _end_summary, RunCode.of(seed), _rank, _asked_for)
+
+
+func _save_picture() -> void:
+	var run := {"code": RunCode.of(seed), "score": score(), "floor": height, "seconds": roundi(_run_seconds),
+		"swurms": _swurms_eaten}
+	hud.show_note(await ScoreCard.save(self, _shot, run))
 
 
 func _on_name_submitted(player: String) -> void:
-	var rank := Leaderboard.submit(player, score(), height, _run_seconds)
-	hud.show_game_over(_end_reason, _end_summary, false, rank)
+	_rank = Leaderboard.submit(player, score(), height, _run_seconds)
+	_show_over()
 
 
 ## From one of the HUD's menus.
@@ -296,8 +358,16 @@ func _on_chosen(what: String) -> void:
 	match what:
 		"RESUME":
 			_set_paused(false)
-		"RESTART", "PLAY AGAIN":
+		"RESTART":
+			_again()
+		"NEW MAZE":
 			_start_run()
+		"SAME MAZE":
+			_start_run(true, seed)
+		"ENTER CODE":
+			_ask_code()
+		"SAVE PICTURE":
+			_save_picture()
 		"STAY":
 			_back_to_title()
 		"QUIT":
@@ -316,7 +386,7 @@ func _set_paused(paused: bool, why := "") -> void:
 	get_tree().paused = paused
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
 	if paused:
-		hud.show_pause(why)
+		hud.show_pause(why, Hud.PAUSED, RunCode.of(seed))
 	else:
 		hud.hide_screen()
 
@@ -329,7 +399,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if state in [State.TITLE, State.WELCOME]:
 		_title_input(event)
 		return
-	if state == State.DIVING:
+	if state in [State.DIVING, State.CODE]:
 		return
 	if event is InputEventJoypadButton and event.pressed:
 		_pad_button(event.button_index)
@@ -339,7 +409,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.keycode == KEY_Q and state == State.PAUSED:
 			get_tree().quit()
 		elif key.keycode == KEY_R and state != State.LEAVING:
-			_start_run() # (while the name box is up, it takes the keys itself)
+			_again() # (while the name box is up, it takes the keys itself)
 		elif key.keycode == KEY_ESCAPE and state == State.LEAVING:
 			_back_to_title()
 		elif key.keycode == KEY_ESCAPE and state != State.OVER and not gun.aiming:
@@ -371,10 +441,10 @@ func _pad_button(button: JoyButton) -> void:
 				_back_to_title()
 		State.OVER:
 			if button == JOY_BUTTON_START:
-				_start_run()
+				_again()
 
 
-## The title screen's buttons, and how to play's: play, tutorial, how to play, back, quit.
+## The title screen's buttons, and how to play's: play, tutorial, how to play, a run code, back, quit.
 func _title_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
@@ -390,6 +460,8 @@ func _title_input(event: InputEvent) -> void:
 		_dive(true)
 	elif key == KEY_H or button == JOY_BUTTON_Y:
 		_show_welcome()
+	elif key == KEY_C or button == JOY_BUTTON_LEFT_SHOULDER:
+		_ask_code()
 	elif key == KEY_Q:
 		get_tree().quit()
 	elif button == JOY_BUTTON_B: # easily pressed once too often, so it asks
@@ -544,13 +616,13 @@ func _physics_process(delta: float) -> void:
 			if not gold:
 				_check_gate(here)
 		Section.Eaten.CLOCK:
-			sounds.pellet()
+			sounds.clock()
 			_bonus += CLOCK_POINTS
 			time_left += CLOCK_TIME
 			rush.took(p, Color(0.4, 0.9, 1.0))
 			shout.say("+%d SECONDS" % CLOCK_TIME, Color(0.1, 0.65, 1.0))
 		Section.Eaten.KEY:
-			sounds.pellet()
+			sounds.key()
 			_bonus += KEY_POINTS
 			if not here.gate_open():
 				_open_gate(here)
@@ -561,7 +633,7 @@ func _physics_process(delta: float) -> void:
 			here.powerup_taken(now)
 			_powerup(eaten, here, p)
 		Section.Eaten.POWER:
-			sounds.big_pop()
+			sounds.power()
 			_pellets_eaten += 1
 			_bonus += POWER_POINTS + height * 10
 			time_left += POWER_TIME
@@ -574,9 +646,9 @@ func _physics_process(delta: float) -> void:
 		if swurm.eaten or not swurm.touches(p, slock.height):
 			continue
 		if now < _steel_until:
-			_kill_swurm(swurm, "SMASHED")
+			_eat_swurm(swurm, "SMASHED")
 		elif now < power_until:
-			_eat_swurm(swurm)
+			_eat_swurm(swurm, "CHOMP")
 		else:
 			_swurm_hit(swurm, p)
 
@@ -627,6 +699,7 @@ func _check_gate(here: Section) -> void:
 
 func _open_gate(here: Section) -> void:
 	here.open_gate()
+	sounds.gate_open()
 	rush.gate_opened(here.tile_centre(here.exit_tile()))
 
 
@@ -645,9 +718,10 @@ func _through_gate(here: Section) -> void:
 	shout.say("FLOOR %d" % height, TEAL, "+%d SECONDS  ·  SLUGS ×%d  ·  FASTER" % [time_bonus(i), slugs], 1.5)
 
 
-## Touched while scared: eaten.
-func _eat_swurm(swurm: Swurm) -> void:
-	_kill_swurm(swurm, "CHOMP")
+## Touched while scared, or by Slock of Steel: eaten.
+func _eat_swurm(swurm: Swurm, word: String) -> void:
+	_kill_swurm(swurm, word)
+	sounds.chomp(_chain > 1 and not swurm.section.any_loose(now))
 
 
 ## A swurm eaten (or shot, or smashed): points double with each one in a row, up to 1600, and it gives back any
@@ -676,28 +750,29 @@ func _powerup(kind: Section.Eaten, here: Section, p: Vector3) -> void:
 			rush.took(p, STEEL_WHITE)
 			shout.say("SLOCK OF STEEL", STEEL_WHITE, "SMASH THROUGH THE WALLS", 1.3)
 		Section.Eaten.CLEAR_DOTS:
-			sounds.big_pop()
+			sounds.clear_dots()
 			rush.took(p, Color(0.4, 0.65, 1.0))
 			shout.say("-%d DOTS" % here.remove_pellets(CLEAR_DOTS_FRACTION), Color(0.12, 0.4, 1.0))
 			_check_gate(here)
 		Section.Eaten.CLOSE_TRAPS:
-			sounds.big_pop()
 			var closed := here.close_traps(here.tile_under(p))
+			if closed > 0:
+				sounds.traps_closed()
 			rush.took(p, Color(0.4, 1.0, 0.45))
 			shout.say("TRAPS CLOSED" if closed > 0 else "NO TRAPS HERE", SWURM_GREEN)
 			_check_gate(here)
 		Section.Eaten.SLUG_PACK:
-			sounds.slug_reload()
+			sounds.slug_pack()
 			slugs += SLUG_PACK
 			rush.took(p, SLUG_GOLD)
 			shout.say("+%d SLUGS" % SLUG_PACK, SLUG_GOLD, "×%d" % slugs)
 		Section.Eaten.EXTRA_SLUG:
-			sounds.slug_click()
+			sounds.extra_slug()
 			slugs += 1
 			rush.took(p, SLUG_GOLD)
 			shout.say("+1 SLUG", SLUG_GOLD, "×%d" % slugs)
 		Section.Eaten.LIFE:
-			sounds.big_pop()
+			sounds.life()
 			lives += 1
 			rush.took(p, Hud.RED)
 			shout.say("+1 LIFE", Hud.RED, "×%d" % lives)
@@ -727,6 +802,7 @@ func _tick_steel(here: Section, p: Vector3) -> void:
 		return
 	if here.blast_wall(here.tile_under(p) + rig.grid_step()):
 		_bonus += STEEL_WALL_POINTS
+		sounds.wall_break()
 		rush.wall_smashed(here.tile_centre(here.tile_under(p) + rig.grid_step()))
 		shout.points(STEEL_WALL_POINTS)
 
@@ -737,16 +813,24 @@ func _tick_steel(here: Section, p: Vector3) -> void:
 func _on_fire_click() -> void:
 	if gun.aiming:
 		gun.fire(sections[current])
+		sounds.slug_fire()
 		slugs -= 1
 	elif slugs <= 0:
+		sounds.no_slugs()
 		shout.say("NO SLUGS", Gun.GREY, "", 0.7)
 	else:
 		gun.aim(sections[current])
+		sounds.slug_aim()
 
 
 func _on_slug_hit(what: Slug.Hit, swurm: Swurm) -> void:
 	if what == Slug.Hit.SWURM:
+		sounds.swurm_shot()
 		_kill_swurm(swurm, "ZAPPED")
+	elif what == Slug.Hit.WALL:
+		sounds.wall_break()
+	elif what == Slug.Hit.MISS:
+		sounds.slug_miss()
 
 
 ## A hit: Slock and the swurm are knocked ~3 tiles apart, and it steals a third of your time. Still touching
@@ -757,7 +841,7 @@ func _swurm_hit(swurm: Swurm, p: Vector3) -> void:
 	if now < _hit_until.get(swurm, 0.0):
 		return
 	_hit_until[swurm] = now + HIT_COOLDOWN
-	sounds.ouch()
+	sounds.swurm_hit()
 	var stolen := time_left / 3.0
 	time_left -= stolen
 	swurm.stolen_time += stolen
