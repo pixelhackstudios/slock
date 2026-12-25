@@ -27,7 +27,7 @@ const HURRY := 0.5
 const MOUTH := 1.3                # how near it has to get
 const GAINS := 5.0                # what a little swurm's sting costs him
 const MERCY := 11.0               # after a fall, it's at least this far back ...
-const ANOTHER_GO := 0.55          # ... and there's at least this much of the maze's time left
+const ANOTHER_GO := 0.55          # ... and, after a bite too, at least this much of the maze's time left
 const LAST_GASP := 0.6            # the time's never less than this, seconds
 const EATEN := 1.3                # seconds from being swallowed to being back
 const BITE := 40.0                # how far biting it sets it back
@@ -266,6 +266,7 @@ func _hunt(delta: float, power: float) -> void:
 func _bite() -> void:
 	var at := monster.mouth()
 	jaws -= BITE
+	_more_time()
 	_sounds.chomp(true)
 	for i in 5:
 		_rush.splat(at + Vector3(randf_range(-1.5, 1.5), randf_range(-1, 1), randf_range(-1.5, 1.5)), true, 4)
@@ -278,12 +279,18 @@ func _fell() -> void:
 	var rest := course.rest_before(me)
 	me = rest[1]
 	jaws = minf(jaws, me - MERCY)
-	if _maze != null and me < _maze.s1:
-		_maze_left = maxf(_maze_left, _maze.par * ANOTHER_GO)
+	_more_time()
 	_sounds.ouch()
 	_put_at(rest[0])
 	_rush.landed_back(_slock.global_position)
 	_shout.say("DROPPED!", Hud.RED, "IT'S CATCHING UP", 1.0)
+
+
+## After a bite or a fall: at least this much of the mini maze's time to get
+## out of it, or the giant would make up the ground at once.
+func _more_time() -> void:
+	if _maze != null and me < _maze.s1:
+		_maze_left = maxf(_maze_left, _maze.par * ANOTHER_GO)
 
 
 func _stung(swurm: Swurm, p: Vector3) -> void:
