@@ -5,15 +5,15 @@
 | **Mac** | `Slock-Mac.zip` — extract it, then **right-click `Slock.app` → Open** (it isn't signed by Apple yet) |
 | **Linux** | `Slock-Linux.tar.gz` — extract it, run `Slock/Slock.x86_64` |
 
-### New in 0.16
-Merry Christmas! 🎄
+### New in 0.17
+**The Megaswurm is hungry.** After every third floor the maze lets go, and a giant swurm chases you to the next one.
 
-- **It's Christmas in the maze.** Slock wears a Santa hat and snow falls over the city, from December 1 to January 1 every year.
-- **Race a friend.** Every run has a six-character code. Anyone who enters it gets the same maze with the same powerups: press **C** on the title screen, or **LB** on a gamepad. **Save picture**, at the end of a run, puts your score and code in a picture to post.
-- **It has its own sounds.** Walls crash, Swurms get chomped, gates open, slugs go pew, and every pickup sounds different. Slock has something to say when he's out of slugs.
-- **The city breathes.** The towers around the maze slowly rise and sink while you race through it.
-- **Music from the start.** It fades in with the logo and carries on into the game.
+- **Wild rides.** Loops, corkscrews, spirals, sheer drops and flights through rings, different every time. Once you're on, you're going all the way round.
+- **Mini mazes in between,** with floor vents that flash red and then drop open. Find the way out before the giant catches up.
+- **Fight back.** Shoot the small swurms, blast a shortcut through the walls inside, or grab a power pellet and take a bite out of the giant.
+- **It gets crazier.** The higher you climb, the longer the rides and the bigger the mazes.
+- **Fixed:** the swurm you're aiming at now lights up red, on every floor, and breaking a wall no longer makes the game stutter.
 
-The new look, the opening, the tutorial and full gamepad support arrived in [0.15](https://github.com/pixelhackstudios/slock/releases/tag/v0.15.0).
+Run codes, Christmas and the sounds arrived in [0.16](https://github.com/pixelhackstudios/slock/releases/tag/v0.16.0). Race on the same version: 0.16 has no chases.
 
 Early pre-release: Windows and Mac builds haven't been tried on real machines yet. If something breaks, please [open an issue](https://github.com/pixelhackstudios/slock/issues).
