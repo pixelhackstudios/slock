@@ -5,6 +5,11 @@
 | **Mac** | `Slock-Mac.zip` — extract it, then **right-click `Slock.app` → Open** (it isn't signed by Apple yet) |
 | **Linux** | `Slock-Linux.tar.gz` — extract it, run `Slock/Slock.x86_64` |
 
+### Fixed in 0.17.1
+- **Biting the Megaswurm in a mini maze now buys you time to get out.** Before, if the maze's time was nearly up, it could be back on you in a second or two.
+
+Run codes give the same mazes and chases as 0.17.0.
+
 ### New in 0.17
 **The Megaswurm is hungry.** After every third floor the maze lets go, and a giant swurm chases you to the next one.
 
