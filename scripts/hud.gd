@@ -1,6 +1,7 @@
 class_name Hud
 extends CanvasLayer
-## The on-screen display: score and lives (top left), remaining time (top centre, blinking red under 10 s), height,
+## The on-screen display: score and lives (top left), remaining time (top centre, blinking red under 10 s; in a chase, how
+## far off the giant swurm is), height,
 ## pellets left and block size (top right), the power and steel countdowns, the slug count and the
 ## green flash when a swurm steals time; and the welcome, title, pause and game-over screens, with the leaderboard. It
 ## keeps running while the game is paused.
@@ -16,6 +17,7 @@ const RED := Color(1.0, 0.25, 0.33)
 const CYAN := Color(0.35, 0.75, 1.0)
 const POWER_BLUE := Color(0.45, 0.6, 1.0)
 const PELLET_CREAM := Color(1.0, 0.92, 0.7)
+const SWURM_GREEN := Color(0.55, 1.0, 0.35)
 const BOARD_WIDTH := 460.0
 const ITEM_WIDTH := 330.0         # the welcome screen: one model and its words ...
 const MODEL_PX := 76.0            # ... the model's little window ...
@@ -27,6 +29,7 @@ var _font: Font                    # Slock's own typeface: headings and numbers
 var _status: Control               # the in-game numbers (hidden on the title screen)
 var _score: Label
 var _time: Label
+var _over_time: Label              # what the big number in the middle is
 var _pellets: Label
 var _height: Label
 var _block: Label
@@ -57,7 +60,7 @@ func _init() -> void:
 	_label(_status, "SCORE", 18, RED, HORIZONTAL_ALIGNMENT_LEFT, 20)
 	_score = _label(_status, "0", 52, RED, HORIZONTAL_ALIGNMENT_LEFT, 40)
 	_lives = _label(_status, "", 18, RED, HORIZONTAL_ALIGNMENT_LEFT, 112)
-	_label(_status, "REMAINING TIME", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 20)
+	_over_time = _label(_status, "", 18, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 20)
 	_time = _label(_status, "", 52, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 40)
 	_label(_status, "HEIGHT", 18, CYAN, HORIZONTAL_ALIGNMENT_RIGHT, 20)
 	_height = _label(_status, "0", 52, CYAN, HORIZONTAL_ALIGNMENT_RIGHT, 40)
@@ -83,6 +86,7 @@ func show_status(score: int, time_left: float, pellets_left: int, power_left: fl
 	_height.text = str(height)
 	_block.text = "BLOCK  %d" % block
 	_score.text = _thousands(score)
+	_over_time.text = "REMAINING TIME"
 	_time.text = str(ceili(maxf(0.0, time_left)))
 	var blink := time_left < 10.0 and fmod(_real_time(), 0.5) < 0.25
 	_time.add_theme_color_override("font_color", RED if blink else Color.WHITE)
@@ -90,10 +94,21 @@ func show_status(score: int, time_left: float, pellets_left: int, power_left: fl
 	_power.text = "POWER  %.1f" % power_left if power_left > 0.0 else ""
 
 
+## In a chase (after show_status), how far behind him the giant swurm is goes where the time was, which has stopped. `near`
+## is how worrying that is, 0..1, and `biting` that it's Slock's turn.
+func show_chase(behind: int, near: float, biting: bool, time_left: float) -> void:
+	_over_time.text = "BITE IT!" if biting else "MEGASWURM"
+	_time.text = "%d M" % behind
+	_time.add_theme_color_override("font_color", POWER_BLUE if biting else SWURM_GREEN.lerp(RED, near))
+	_pellets.text = "CLOCK STOPPED AT %d" % ceili(maxf(0.0, time_left))
+
+
 ## The slug count or the aiming hint, and the controls line: for the controller if `pad` (it was used last), else
-## the mouse.
-func show_slugs(count: int, aiming: bool, pad: bool) -> void:
-	if aiming:
+## the mouse. On a chase's rides he `can` only carry them.
+func show_slugs(count: int, aiming: bool, pad: bool, can := true) -> void:
+	if not can:
+		_slugs.text = "SLUGS x%d" % count
+	elif aiming:
 		var how := "A FIRES, B CANCELS" if pad else "LEFT CLICK FIRES, RIGHT CLICK CANCELS"
 		_slugs.text = "AIMING — TILT TO PICK, " + how
 	elif count > 0:

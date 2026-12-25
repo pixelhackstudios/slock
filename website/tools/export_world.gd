@@ -41,6 +41,8 @@ func _initialize() -> void:
 	var sections: Array[Section] = []
 	for i in count:
 		var s := Section.new(i, run_seed)
+		if i > 0:
+			s.near_edge = sections[-1].near_edge - Section.length_of(i - 1)
 		root.add_child(s)
 		sections.append(s)
 	var row := func(ends: String, middle: String) -> String: return ends + middle.repeat(39) + ends

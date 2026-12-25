@@ -305,10 +305,16 @@ func _streak(p: Vector3, v: Vector3, delta: float) -> void:
 			0.0, 0.07)
 
 
+## Which way the top of him points.
+func _up() -> Vector3:
+	return Vector3.UP
+
+
 func _draw_trail(p: Vector3) -> void:
-	var feet := p + Vector3.DOWN * (slock.height * 0.5 - 0.05)
+	var up := _up()
+	var feet := p - up * (slock.height * 0.5 - 0.05)
 	if _trail_points.is_empty() or (feet - _trail_points[-1].at).length() > TRAIL_STEP * slock.size:
-		_trail_points.append({"at": feet, "born": _clock, "bright": _speed, "wide": slock.size * 0.46})
+		_trail_points.append({"at": feet, "born": _clock, "bright": _speed, "wide": slock.size * 0.46, "up": up})
 	while not _trail_points.is_empty() and _clock - _trail_points[0].born > TRAIL_LIFE:
 		_trail_points.pop_front()
 	_trail.clear_surfaces()
@@ -323,9 +329,7 @@ func _draw_trail(p: Vector3) -> void:
 		var at: Vector3 = feet if i == n else point.at
 		var before: Vector3 = _trail_points[maxi(0, i - 1)].at
 		var after: Vector3 = feet if i >= n - 1 else _trail_points[i + 1].at
-		var along := after - before
-		along.y = 0.0
-		var side: Vector3 = along.normalized().cross(Vector3.UP) * point.wide
+		var side: Vector3 = (after - before).cross(up if i == n else point.up).normalized() * point.wide
 		var age: float = 0.0 if i == n else clampf((_clock - point.born) / TRAIL_LIFE, 0.0, 1.0)
 		for s in [0.0, 1.0]:
 			_trail.surface_set_color(Color(1, 1, 1, point.bright))

@@ -4,7 +4,8 @@ extends Node3D
 ## (megablocks.gdshader) going by under and beside the course, so what lights the maze is what's in it: the pipes, the
 ## pellets, Slock. Bright things bloom. Add one to a scene and call follow() with where Slock is, so the city keeps up.
 ## The city breathes: long slow swells go through it, the blocks rising and sinking in their turn, for something calm
-## under all the rush. It's only for show; the course never moves.
+## under all the rush. It's only for show; the course never moves. Where there's a chase between two floors, make_room() for
+## the city that brings with it (track_city.gd).
 
 const PERIOD := 150.0             # the city repeats along the course this often (world units) ...
 const BLOCKS := 190               # ... with this many megablocks in each repeat
@@ -14,9 +15,13 @@ const SIDE := 70.0                # how far out the city goes to each side
 const UNDER := -20.0              # the low blocks' tops, from the course's floor
 const SWING := Vector2(4.0, 9.0)  # how far a block goes from its lowest to its highest: the least and the most
 const CLIMB := 1.0 / 24.0         # how steeply the course climbs, roughly: a floor (Section.RISE) every section
+const SINK := 1.6                 # seconds for the city to make room
 
+var climb := func(z: float) -> float: return maxf(0.0, -z * CLIMB) # how high the course is at `z`, roughly
 var _city: Array[MultiMeshInstance3D] = [] # the repeat Slock is in, and the ones before and after
 var _at := 1 << 30                # which repeat that is
+var _look: ShaderMaterial         # the blocks'
+var _sinking: Tween
 
 
 func _ready() -> void:
@@ -42,7 +47,7 @@ func _ready() -> void:
 		add_child(repeat)
 		_city.append(repeat)
 	if Christmas.on:
-		(blocks.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("snow", 1.0)
+		_look.set_shader_parameter("snow", 1.0)
 		add_child(Christmas.new())
 	follow(Vector3.ZERO)
 
@@ -55,7 +60,18 @@ func follow(p: Vector3) -> void:
 	_at = here
 	for i in 3:
 		var k := here - 1 + i
-		_city[posmod(k, 3)].position = Vector3(0, maxf(0.0, k * PERIOD * CLIMB), -k * PERIOD)
+		_city[posmod(k, 3)].position = Vector3(0, climb.call(-k * PERIOD), -k * PERIOD)
+
+
+## No city between these two `z`s: it sinks out of the way. The same twice, and it's all back.
+func make_room(near: float, far: float) -> void:
+	if _sinking != null:
+		_sinking.kill()
+	_look.set_shader_parameter("gap", Vector2(far, near))
+	_look.set_shader_parameter("sunk", 0.0)
+	if near != far:
+		_sinking = create_tween()
+		_sinking.tween_method(func(f: float) -> void: _look.set_shader_parameter("sunk", f), 0.0, 1.0, SINK)
 
 
 ## One repeat of the city: low blocks under the course, taller ones the further out they stand.
@@ -68,9 +84,9 @@ func _megablocks() -> MultiMesh:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = BoxMesh.new()
-	var look := ShaderMaterial.new()
-	look.shader = load("res://scripts/megablocks.gdshader")
-	mm.mesh.material = look
+	_look = ShaderMaterial.new()
+	_look.shader = load("res://scripts/megablocks.gdshader")
+	mm.mesh.material = _look
 	mm.instance_count = BLOCKS
 	for k in BLOCKS:
 		var size := Vector3(snappedf(rng.randf_range(3, 11), GRID), 60.0, snappedf(rng.randf_range(3, 11), GRID))

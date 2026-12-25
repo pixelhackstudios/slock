@@ -9,6 +9,8 @@ const float PANEL = 3.0;           // world units
 const float EDGE = 0.16;           // how wide the light along its top edges is
 
 uniform float snow = 0.0;          // 0..1: how much lies on the roofs
+uniform vec2 gap = vec2(0.0);      // a stretch of the world's z (from its far end to its near one) with no blocks ...
+uniform float sunk = 0.0;          // ... once this gets to 1: until then they're on their way down
 
 varying vec3 at;                   // world space, as it is standing still
 varying vec3 facing;
@@ -46,6 +48,9 @@ void vertex() {
 	half_size = size.xz * 0.5;
 	up = swell(MODEL_MATRIX[3].xz, id);
 	VERTEX.y += (up - 1.0 + INSTANCE_CUSTOM.y) * INSTANCE_CUSTOM.z / size.y;
+	if (MODEL_MATRIX[3].z > gap.x && MODEL_MATRIX[3].z < gap.y) {
+		VERTEX = sunk < 1.0 ? VERTEX - vec3(0.0, sunk * 70.0 / size.y, 0.0) : vec3(0.0);
+	}
 }
 
 void fragment() {

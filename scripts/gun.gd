@@ -26,6 +26,7 @@ func _init(slock: Slock, rig: TiltRig, rush: Rush, shout: Shout) -> void:
 	_shout = shout
 	_mark.mesh = BoxMesh.new()
 	_mark.mesh.material = Section._glass(Color(1.0, 0.08, 0.08, 0.45), Color(0.7, 0.0, 0.0), 0.2)
+	_mark.sorting_offset = 0.2 # over a swurm in the same place, which is see-through too
 	_mark.visible = false
 	add_child(_mark)
 
@@ -79,7 +80,7 @@ func _target(here: Section) -> Array:
 	for i in range(1, Slug.RANGE + 1):
 		var t := from + _way * i
 		for swurm in here.swurms:
-			if not swurm.eaten and here.tile_under(swurm.head_position()) == t:
+			if swurm.visible and here.tile_under(swurm.head_position()) == t:
 				return [swurm.head_position(), here.tile]
 		if here.tile_at(t.x, t.y) == Section.WALL:
 			if here.is_inner_wall(t):

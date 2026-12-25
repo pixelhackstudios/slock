@@ -117,6 +117,18 @@ Each section has three powerups scattered at random, and they work the moment yo
 - Every section has **smaller blocks** (so more of them), more Swurms and more holes. Slock shrinks to fit.
 - Some sections have a **side room** down a ramp off the left wall: gold pellets, and a clock or the gate's key.
 
+### The Megaswurm
+
+After every third section the gate throws you into a **chase**: a giant Swurm comes after you, eating the track as it goes, all the way to the next section. The clock stops until you land.
+
+- **Rides** (loops, corkscrews, spirals, drops) carry Slock all the way through, however slowly he goes in.
+- **Mini mazes** lie between the rides. Their floor **vents** flash red, then drop open. Some are broken and never shut, but there's always a way round those. Fall in and you're back at the start of that maze, without losing a life, while the giant gets closer.
+- **Slugs** work in the mini mazes, on the small Swurms and on the walls inside. They go straight through the giant.
+- **Get caught** and it costs a life. A power pellet turns the giant blue: let it reach you then, and you take a bite out of it.
+- The green patch doesn't close the vents.
+
+Every chase is different, and longer and wilder than the last. The same run code gives the same chases.
+
 ## Play from source, or build it
 
 Slock is made with **[Godot 4.7](https://godotengine.org/download)** — free and open source, nothing to sign up for.
@@ -132,7 +144,7 @@ included; Godot offers to download its export templates the first time). Put bui
 
 | | |
 |---|---|
-| `scripts/` | The game, in GDScript: `main.gd` runs a run, `section.gd` builds each section from the layout `maze_gen.gd` generates (out of the maze kit's pieces), `slock.gd` is the block you tilt |
+| `scripts/` | The game, in GDScript: `main.gd` runs a run, `section.gd` builds each section from the layout `maze_gen.gd` generates (out of the maze kit's pieces), `slock.gd` is the block you tilt, `chase.gd` runs the chases, on the tracks `track_plan.gd` makes up. Open `track.tscn` and press **F6** to play one chase after another |
 | `textures/`, `models/`, `sounds/` | The art the game uses: the maze kit and the pickups are in `models/`, the maze's textures in `textures/maze/` |
 | `art-work/` | Source art, and the scripts that turn it into the above: `models.py` builds every model and the maze's textures in [Blender](https://www.blender.org) (`blender -b --python art-work/models.py`), `sounds.py` makes sound effects. The top of each says how to run it |
 | `website/` | The website (see its README) |

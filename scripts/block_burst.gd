@@ -25,6 +25,8 @@ const PULSE_GAP := 0.1            # seconds between PULSE's spurts
 
 static var _last := -1
 static var _puff: Texture2D       # a soft round dust puff, made once
+static var _kept := {}            # one of each layer's materials: with none in use, Godot would throw away what it
+                                  # compiled for them, and make it again (a stutter) for the next burst
 
 var kind: Kind
 var _s := 1.0                     # block size, with this burst's random size on top
@@ -179,6 +181,8 @@ func _emitter(amount: int, life: float, centre: Vector3, motion: ParticleProcess
 	p.explosiveness = 1.0
 	p.process_material = motion
 	p.draw_pass_1 = mesh
+	if not _kept.has(life):
+		_kept[life] = [motion, mesh.surface_get_material(0)]
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.position = centre * _s
 	p.visibility_aabb = AABB(Vector3(-4, -1, -4) * _s, Vector3(8, 9, 8) * _s)

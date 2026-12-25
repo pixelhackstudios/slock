@@ -11,7 +11,7 @@ extends Node3D
 ## The side ramp between them:      '>' ramp floor  '^' ramp wall (it slopes from the room up to the maze)
 ## Anything else (a space) is nothing: a pit inside, or an open edge to slide off.
 ## The bottom lines are the climb ramp up from the previous section (flat on the first section, which also has a
-## back wall); the maze proper starts where its outer walls do.
+## back wall, as does one with a chase before it); the maze proper starts where its outer walls do.
 ##
 ## Grid (col, row) counts rows up from the bottom line; the maze's exit column is x = 0. Walls are one block tall.
 ## Collision is two static bodies, neither with seams to snag on: the floor, one continuous surface of triangles
@@ -19,7 +19,7 @@ extends Node3D
 ## so sliding along a wall never brakes).
 ##
 ## The intro's stage and the tutorial's lessons hand their own map in through `given_layout` (set before adding the
-## section, and `near_edge` too if it isn't the first): it's used as it is, with one swurm for each 'S'. If its top line
+## section): it's used as it is, with one swurm for each 'S'. If its top line
 ## has an exit ('_') there's a gate in it; if not, the middle column is x = 0.
 
 const BASE_BLOCK := 60            # "resolution": blocks are BLOCK/60 tiles across, 2 smaller each section...
@@ -37,7 +37,9 @@ var index := 0
 var layout: Array[String]         # see the characters above
 var tile := 1.0                   # block size in this section
 var floor_y := 0.0                # maze floor height
-var near_edge := 0.0              # world z of the start of the climb ramp (row 1's near edge)
+var near_edge := -0.5             # world z of the start of the climb ramp (row 1's near edge): set it before adding the
+                                  # section, if it isn't the first
+var back_wall := false            # likewise, if there's nothing up against its near edge
 var width: int
 var length: int
 var centre: int                   # the exit's column: x = 0
@@ -77,16 +79,9 @@ static func block_of(i: int) -> int:
 	return maxi(MIN_BLOCK, BASE_BLOCK - BLOCK_STEP * maxi(0, i))
 
 
-static var _near_edges: Array[float] = [-0.5] # near_edge_of's answers so far: it's asked all the time, and adding up
-                                             # every floor below each time took longer the higher you climbed
-
-
-## World z where section `i` starts (its climb ramp's near edge): straight after the previous section's exit.
-static func near_edge_of(i: int) -> float:
-	while _near_edges.size() <= i:
-		var k := _near_edges.size() - 1
-		_near_edges.append(_near_edges[k] - (MazeGen.rows_of(k) - 1) * tile_of(k))
-	return _near_edges[i]
+## How much of the course section `i` takes up.
+static func length_of(i: int) -> float:
+	return (MazeGen.rows_of(i) - 1) * tile_of(i)
 
 
 ## Section `i` of the run with this seed. It generates and builds itself once it's in the scene.
@@ -97,7 +92,6 @@ func _init(section_index: int, seed: int) -> void:
 	tile = tile_of(index)
 	floor_y = index * RISE
 	_prev_floor = maxf(0.0, floor_y - RISE)
-	near_edge = near_edge_of(index)
 	slime = SlimeTrail.new(tile, MazeGen.swurm_count(index) * SLIME_PER_SWURM) # here, so it's there mid-build too
 	add_child(slime)
 
@@ -253,8 +247,8 @@ func _parse() -> void:
 				_side = Vector3i(col if _side.x < 0 else _side.x, col, row)
 			if level == Level.MAIN and row < maze_start:
 				level = Level.CLIMB
-			if row == 0 and index > 0:
-				kind = VOID # the back wall is only on the first section; later ones join the last
+			if row == 0 and index > 0 and not back_wall:
+				kind = VOID # it joins the last one
 			if ch == "S":
 				swurm_homes.append(Vector2i(col, row))
 			tiles[col][row] = kind

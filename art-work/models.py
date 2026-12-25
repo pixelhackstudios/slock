@@ -6,7 +6,8 @@ the logo.
     python3 art-work/models.py [options]          (with Blender's Python module: pip install bpy)
 
 Options:
-    --only PART[,PART...]           build just those parts: kit, textures, pickups, intro, logo, hat, or one texture set by name
+    --only PART[,PART...]           build just those parts: kit, textures, pickups, intro, logo, hat, or one texture set or
+                                    pickup by name
                                     (default: everything)
     --quick                         low sample counts, for a fast look
     --preview DIR                   also render a preview of each model into DIR
@@ -24,7 +25,7 @@ It writes:
                                     _emission for the pen and the walls' pipes. Sets: floor, ramp, pen, wall, cap,
                                     cliff
     models/<pickup>.glb             the powerups and pickups, with their materials: clear_dots, steel, slug_pack,
-                                    extra_slug, close_traps, clock, key, slug, gate, chevron
+                                    extra_slug, close_traps, clock, key, slug, gate, chevron, and the floor vent
     models/logo.glb                 the SLOCK wordmark's letters, for the intro screen: letter_S, letter_L... each
                                     standing on its own origin
     models/controller.glb           the controller on the intro screen, its moving parts separate, each about its pivot
@@ -1116,6 +1117,59 @@ def build_chevron(L):
     return [join("chevron", parts)]
 
 
+def build_vent(L):
+    """A floor vent, for a trapdoor (vent.gd), flush with the floor of the tile it's centred on: two louvred halves, each
+    about its hinge, over an air shaft with a fan in it, lit from behind. The louvres lean so the game's camera sees down
+    between them, and the fan's as deep as it can see."""
+    duct = material("duct", srgb(0.4, 0.43, 0.48), rough=0.42, metal=0.55)
+    dark = material("duct_dark", srgb(0.15, 0.16, 0.19), rough=0.5, metal=0.6)
+    glow = material("vent_glow", srgb(1.0, 0.55, 0.15), rough=0.4, emit=srgb(1.0, 0.5, 0.1), strength=3.0)
+    half, deep, fan_at = 0.4, 2.3, -0.45         # the shaft's half width, its depth, and where the fan is
+
+    def square(w):
+        return chamfered_square(w, w, 0.03)
+    body = [ring_prism("rim", chamfered_square(0.5, 0.5, 0.0001), square(half + 0.034), -0.1, 0.01, L["gunmetal"], edge=0.008, segments=1),
+            ring_prism("sill", square(half + 0.016), square(half), -0.1, 0.006, L["steel"], edge=0.004, segments=1),
+            ring_prism("duct", square(half + 0.05), square(half), -deep, -0.1, duct)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            body.append(cylinder("bolt", 0.022, 0.014, 6, L["chrome"], location=(sx * 0.462, sy * 0.462, 0.01)))
+    for z in (-1.2, -1.75, -deep + 0.03):                    # flanges, outside, where it hangs below the floor
+        body.append(ring_prism("flange", square(half + 0.085), square(half + 0.04), z - 0.03, z + 0.03, dark))
+    body.append(ring_prism("rib", square(half + 0.01), square(half - 0.035), fan_at - 0.09, fan_at + 0.09, dark, edge=0.01, segments=1))
+    for a in (45, 135):                                      # what the fan hangs from
+        bar = rounded_box("strut", (half * 2.5, 0.035, 0.03), 0.0, 1, dark, location=(0, 0, fan_at - 0.12))
+        bar.rotation_euler = (0, 0, math.radians(a))
+        body.append(bar)
+    lights = [ring_prism("seam", square(half + 0.031), square(half + 0.017), -0.02, 0.013, glow),
+              ring_prism("ring", square(half + 0.005), square(half - 0.014), -0.21, -0.17, glow),
+              prism("back", square(half), fan_at - 0.32, fan_at - 0.3, glow),
+              prism("bottom", square(half), -deep, -deep + 0.02, glow)]
+    fan = [cylinder("hub", 0.09, 0.12, 16, L["steel"], edge=0.015, segments=1),
+           cylinder("cap", 0.045, 0.16, 12, L["chrome"], edge=0.012, segments=1)]
+    for k in range(5):
+        blade = rounded_box("blade", (0.27, 0.2, 0.014), 0.005, 1, L["gunmetal"], location=(0, 0, 0))
+        blade.matrix_world = Matrix.Rotation(2 * math.pi * k / 5, 4, "Z") @ Matrix.Translation((0.21, 0, 0)) \
+            @ Matrix.Rotation(math.radians(30), 4, "X")
+        fan.append(blade)
+    out = [join("body", body), join("glow", lights), join("fan", fan)]
+    out[2].location = (0, 0, fan_at)
+    slats = 6
+    for name, side in (("leaf_l", 1), ("leaf_r", -1)):       # reaching this way from its hinge
+        mid = half * 0.5
+        leaf = [ring_prism("border", chamfered_square(mid - 0.004, half - 0.005, 0.02, cx=side * mid),
+                           chamfered_square(mid - 0.036, half - 0.04, 0.012, cx=side * mid), -0.045, 0.006, L["steel"], edge=0.005, segments=1)]
+        for k in range(slats):
+            slat = rounded_box("slat", (half - 0.07, 0.085, 0.014), 0.004, 1, L["steel"],
+                               location=(side * mid, (half - 0.04) * (2 * (k + 0.5) / slats - 1), -0.026))
+            slat.rotation_euler = (math.radians(-38), 0, 0)
+            leaf.append(slat)
+        leaf = join(name, leaf)
+        leaf.location = (-side * half, 0, 0)
+        out.append(leaf)
+    return out
+
+
 PICKUPS = {
     "slug": build_slug,
     "slug_pack": build_slug_pack,
@@ -1127,16 +1181,16 @@ PICKUPS = {
     "key": build_key,
     "gate": build_gate,
     "chevron": build_chevron,
+    "vent": build_vent,
 }
 
 
-def build_pickups():
-    for name, build in PICKUPS.items():
-        reset()
-        objects = build(pickup_looks())
-        export_glb(os.path.join(MODELS, f"{name}.glb"), objects)
-        if PREVIEW:
-            preview(name, objects)
+def build_pickup(name):
+    reset()
+    objects = PICKUPS[name](pickup_looks())
+    export_glb(os.path.join(MODELS, f"{name}.glb"), objects)
+    if PREVIEW:
+        preview(name, objects)
 
 
 def preview(name, objects):
@@ -1650,8 +1704,9 @@ def main():
     for name, (build, options) in TEXTURE_SETS.items():
         if wanted("textures", name):
             bake_set(name, build, **options)
-    if wanted("pickups"):
-        build_pickups()
+    for name in PICKUPS:
+        if wanted("pickups", name):
+            build_pickup(name)
     if wanted("intro"):
         build_logo_model()
         build_controller()

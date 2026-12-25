@@ -35,7 +35,7 @@ func step(delta: float) -> Hit:
 	position += dir * d
 	_travelled += d
 	for swurm in section.swurms:
-		if not swurm.eaten and (swurm.head_position() - position).length() < 0.57 * section.tile:
+		if swurm.visible and (swurm.head_position() - position).length() < 0.57 * section.tile:
 			swurm_hit = swurm
 			return Hit.SWURM
 	var t := section.tile_under(position)
